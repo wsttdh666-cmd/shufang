@@ -230,14 +230,20 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
         /推荐阅读.{0,80}/g,
         /收藏本站.{0,40}/g,
         /加入书签.{0,20}/g,
+        /请退出浏览器阅读模式.{0,40}/g,
+        /教你如何设置阅读页面.{0,20}/g,
+        /【本章有错误.{0,20}/g,
+        /^.{0,30}（第\s*\d+\s*页）\s*$/gm,
       ];
       for (const p of adPatterns) text = text.replace(p, "");
+      // 正文后面拖着的「热门小说 / 推荐阅读」书单：只在靠后的位置出现时才砍，免得误伤正文
+      const tail = text.search(/\n\s*(热门小说|推荐阅读|相关推荐|猜你喜欢|最新小说|新书推荐)\s*\n/);
+      if (tail > text.length * 0.6) text = text.slice(0, tail);
       text = text.replace(/\n{3,}/g, "\n\n").trim();
 
       return { text };
     }
   };
-
 
   /*CATALOG-BEGIN*/
   // ───── 通用目录提取：不认站点的 CSS 结构，只认「这本书的章节链接长什么样」 ─────
@@ -374,17 +380,20 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
   // 读出整本书的完整目录：先看本页；有「完整目录」链接就跟过去；有分页就把每页都读回来
   async function loadCatalog(get, doc, pageUrl, onProgress) {
     let links = chapterLinksOf(doc, pageUrl);
-    let catDoc = doc, catUrl = pageUrl;
+    let catDoc = doc, catUrl = pageUrl, keep = [];
     const full = fullCatalogLink(doc, pageUrl);
     if (full) {
       try {
         const r = await get(full);
         const l2 = chapterLinksOf(r.doc, full);
         const more = catalogPagesOf(r.doc, full).length || nextCatalogPage(r.doc, full);
-        if (l2.length > links.length || (more && l2.length >= 5)) { links = l2; catDoc = r.doc; catUrl = full; }
+        if (l2.length > links.length || (more && l2.length >= 5)) {
+          // 简介页上已有的那几十章也留着（有的站「更多章节」是从第 2 页开始的），后面统一去重理顺
+          keep = links; links = l2; catDoc = r.doc; catUrl = full;
+        }
       } catch (e) { }
     }
-    let all = links.slice();
+    let all = keep.concat(links);
     const pages = catalogPagesOf(catDoc, catUrl);
     if (pages.length) {
       // 下拉框给出了全部分页：几页一起读，按页序拼

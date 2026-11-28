@@ -234,6 +234,10 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
         /教你如何设置阅读页面.{0,20}/g,
         /【本章有错误.{0,20}/g,
         /^.{0,30}（第\s*\d+\s*页）\s*$/gm,
+        /^.{0,6}如果章节错误.{0,20}$/gm,
+        /^\s*第\s*[（(]\s*\d+\s*\/\s*\d+\s*[）)]\s*页\s*$/gm,
+        /^\s*[（(]\s*页\s*[）)]\s*$/gm,
+        /^\s*[（(]?本章完[）)]?\s*$/gm,
       ];
       for (const p of adPatterns) text = text.replace(p, "");
       // 正文后面拖着的「热门小说 / 推荐阅读」书单：只在靠后的位置出现时才砍，免得误伤正文
@@ -250,7 +254,7 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
   const urlNoHash = u => String(u || "").replace(/#.*$/, "");
   const urlShape = u => { try { const x = new URL(u); return x.pathname.replace(/\d+/g, "N") + (x.search ? "?" : ""); } catch (e) { return ""; } };
   const bookIdOf = u => { try { return (new URL(u).pathname.match(/\/(\d{3,})(?:[\/_.]|$)/) || [])[1] || ""; } catch (e) { return ""; } };
-  const NAV_TEXT = /^(上一页|下一页|上页|下页|首页|尾页|末页|目录|章节目录|全部章节|更多章节|查看目录|完整目录|查看全部章节|加入书架|我的书架|书架|开始阅读|立即阅读|在线阅读|txt下载|下载|返回|投推荐票|上一章|下一章|.*>>|<<.*)$/i;
+  const NAV_TEXT = /^(上一页|下一页|上页|下页|首页|尾页|末页|目录|章节目录|全部章节|更多章节|查看目录|完整目录|查看全部章节|加入书架|我的书架|书架|开始阅读|立即阅读|点击阅读|从头阅读|继续阅读|免费阅读|阅读|在线阅读|txt下载|下载|返回|投推荐票|上一章|下一章|.*>>|<<.*)$/i;
 
   // 一页里属于这本书的章节链接（按出现顺序，可能有重复——「最新章节」那一小块常常和正式目录重复）
   function chapterLinksOf(doc, pageUrl) {
@@ -356,24 +360,34 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
     const sa = orderScore(a), sb = orderScore(b);
     let list = (sb.up - sb.down) > (sa.up - sa.down) ? b : a;
     let sc = list === a ? sa : sb;
-    // 开头残留的「最新章节」块：一小段倒序、且章号比后面的大，挪到最后并摆正
+    // 开头残留的「最新章节」块：一小段连着倒数的章号（370、369、368…），后面才是从头开始的正式目录
     if (list.length > 12) {
       let k = 0;
       while (k < 30 && k + 1 < list.length) {
         const x = chapterNo(list[k].name), y = chapterNo(list[k + 1].name);
-        if (isNaN(x) || isNaN(y) || !(x > y)) break;
+        if (isNaN(x) || isNaN(y) || !(x > y && x - y <= 3)) break;
         k++;
       }
-      if (k >= 1 && k + 1 < list.length) {
-        const after = chapterNo(list[k + 1].name), headLow = chapterNo(list[k].name);
-        if (!isNaN(after) && headLow > after + 1) {
+      if (k + 1 < list.length) {
+        const headLow = chapterNo(list[k].name), after = chapterNo(list[k + 1].name);
+        if (!isNaN(headLow) && !isNaN(after) && after < headLow) {
           const head = list.slice(0, k + 1).reverse();
           list = list.slice(k + 1).concat(head);
           sc = orderScore(list);
         }
       }
     }
-    if (sc.down > sc.up * 2 && sc.down >= 3) list = list.slice().reverse();   // 整个目录是倒着排的
+    if (sc.down > sc.up * 2 && sc.down >= 3) { list = list.slice().reverse(); sc = orderScore(list); }   // 整个目录是倒着排的
+    // 最后的保险：还有乱序、而章号基本不重复（不是分卷重新编号的书）时，按章号排；没章号的章节跟着它前面那章走
+    if (sc.down > 0) {
+      const nums = list.map(c => chapterNo(c.name)), numbered = nums.filter(n => !isNaN(n));
+      if (numbered.length >= list.length * 0.6 && new Set(numbered).size >= numbered.length * 0.9) {
+        let last = -1;
+        const keyed = list.map((c, i) => { if (!isNaN(nums[i])) last = nums[i]; return { c, k: last, i }; });
+        keyed.sort((p, q) => p.k - q.k || p.i - q.i);
+        list = keyed.map(x => x.c);
+      }
+    }
     return list.map((c, i) => ({ num: i + 1, name: c.name, url: c.url, state: "可导", pick: true }));
   }
 

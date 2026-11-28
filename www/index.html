@@ -51,6 +51,11 @@ pre.log{font-size:12px;line-height:1.5;color:var(--mute);max-height:150px;overfl
 .chips button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
 .item.dragging{opacity:.85;background:var(--surface);box-shadow:0 4px 16px rgba(0,0,0,.35);border-radius:8px;position:relative;z-index:2}
 .grip{flex:0 0 auto;width:40px;min-height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:18px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.pv{max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);-webkit-overflow-scrolling:touch}
+.pick{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:10px;padding:8px}
+.pick.on{border-color:var(--accent)}
+.pick label{display:flex;flex-direction:row;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--ink);margin:0}
+.pick input[type=radio]{width:20px;height:20px;flex:0 0 auto;min-height:0}
 select.small{min-height:36px;font-size:13px;padding:0 6px;max-width:9em;width:auto}
 .item{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:6px}
 .item:first-child{border-top:0;padding-top:0}
@@ -175,6 +180,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="note" id="webRunMsg" hidden></p>
     <div class="row fill"><button id="webPause">暂停</button><button class="primary" id="webResume" hidden>继续</button><button id="webRunBack" hidden>返回选章节</button></div>
     <div class="chlist" id="webRunList"></div>
+    <div id="webConflict" hidden></div>
     <div id="webDone" hidden>
       <div class="row fill"><button class="primary" id="webSaveTxt">保存 TXT 到手机</button><button id="webMakeCard">拿去做角色卡</button><button id="webToShelf">去书架</button></div>
     </div>
@@ -654,11 +660,15 @@ const reqP = r => new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.oner
 async function txRW(fn){ const d=await db(); return new Promise((res,rej)=>{ const t=d.transaction(["meta","text"],"readwrite"); t.oncomplete=()=>res(); t.onerror=t.onabort=()=>rej(t.error||new Error("存不进去，可能是手机空间不够")); fn(t); }); }
 async function bookList(){ const d=await db(); return (await reqP(d.transaction("meta").objectStore("meta").getAll())).sort((a,b)=>b.mtime-a.mtime); }
 async function bookAdd(name, text, id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), extra={}){
-  await txRW(t=>{ t.objectStore("meta").put(Object.assign({id, name, chars:text.length, mtime:Date.now()}, extra)); t.objectStore("text").put(text, id); }); return id; }
+  // 同一本书再次存入（补章节、合并）时，保住你在书架上设的收藏和分类
+  await txRW(t=>{ const ms=t.objectStore("meta"); const g=ms.get(id);
+    g.onsuccess=()=>{ const old=g.result||{}; const keep={}; if (old.fav) keep.fav=old.fav; if (old.cat) keep.cat=old.cat;
+      ms.put(Object.assign(keep, {id, name, chars:text.length, mtime:Date.now()}, extra)); };
+    t.objectStore("text").put(text, id); }); return id; }
 async function bookText(id){ const d=await db(); return reqP(d.transaction("text").objectStore("text").get(id)); }
 async function bookChapGet(id){ try { return JSON.parse(await bookText(id+"::chap") || "null"); } catch(e){ return null; } }
 async function bookChapPut(id, map){ await txRW(t=>{ t.objectStore("text").put(JSON.stringify(map), id+"::chap"); }); }
-async function bookDel(id){ await txRW(t=>{ t.objectStore("meta").delete(id); t.objectStore("text").delete(id); }); }
+async function bookDel(id){ await txRW(t=>{ t.objectStore("meta").delete(id); t.objectStore("text").delete(id); t.objectStore("text").delete(id+"::chap"); }); }
 /* 从乱七八糟的文件名 / 分享标题里认出书名和作者，比如「[更853]《从长生苟到飞升》作者:小时你个渣渣(14).txt」 */
 function parseBookName(raw, text){
   let s = String(raw||"").replace(/\.(txt|text|epub|zip|rar|7z)$/i,"").replace(/[\u200b-\u200f\ufeff]/g,"").trim();

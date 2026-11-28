@@ -1470,27 +1470,144 @@
     return parts.join("\n\n\n") + "\n";
   }
 
+  // ───── 同一本书从不同站下：书架上只留一本，每章只留一个版本 ─────
+  const wbNorm = t => cleanStr(t).replace(/[\s《》【】\[\]()（）:：,，.。!！?？·\-_—~]/g, "").toLowerCase();
+  const wbHash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  // 不同站的章节名写法不一样（「第6章 无光之海06」和「无光之海06」），去掉「第N章」后按剩下的名字对；只有章号就按章号对
+  function wbChapKeys(list) {
+    const seen = new Map();
+    return list.map(c => {
+      const s = cleanStr(c.name);
+      const rest = s.replace(/^第\s*[0-9零〇一二两三四五六七八九十百千万]+\s*[章节回话卷]\s*/, "").replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
+      const n = chapterNo(s);
+      let k = rest ? "t:" + rest : (isNaN(n) ? "t:" + s : "n:" + n);
+      const times = (seen.get(k) || 0) + 1; seen.set(k, times);
+      return times > 1 ? k + "#" + times : k;        // 同名章节（好几个「番外」）按出现次序区分
+    });
+  }
+  const wbSame = (a, b) => String(a).replace(/\s+/g, "") === String(b).replace(/\s+/g, "");
+
+  async function wbWrite(id, key, book, map, exist) {
+    const arr = Object.values(map).sort((a, b) => a.ord - b.ord);
+    const srcs = [...new Set(arr.filter(c => c.text).map(c => c.src))];
+    const parts = [book.title, "作者：" + (book.author || "未知") + "　来源：" + srcs.join("、") + "　" + book.url];
+    if (book.intro) parts.push("简介：\n" + book.intro);
+    for (const c of arr) parts.push(c.name + "\n\n" + (c.text || "（这一章没有下载成功）"));
+    const name = (exist && exist.name) || book.title;                    // 你在书架上改过名就沿用
+    await bookAdd(name, parts.join("\n\n\n") + "\n", id, {
+      wbkey: key, platform: srcs.length > 1 ? "多来源" : (srcs[0] || book.source.name),
+      url: book.url, author: (exist && exist.author) || book.author
+    });
+    await bookChapPut(id, map);
+    return arr.filter(c => c.text).length;
+  }
+
+  // 把这次下到的章节并进书架。返回 {id, added, replaced, conflicts:[{key,name,old,neu}], commit(choices)}
+  async function wbMerge(book, list, srcName) {
+    const key = wbNorm(book.title), id = "wb-" + wbHash(key);
+    let exist = null;
+    try { exist = (await bookList()).find(b => b.id === id) || null; } catch (e) { }
+    const map = (exist && await bookChapGet(id)) || {};
+    const keys = wbChapKeys(list);
+    let added = 0, replaced = 0; const conflicts = [];
+    list.forEach((c, i) => {
+      const k = keys[i], old = map[k], ok = c.st === "ok" && c.text;
+      if (!old) { map[k] = { ord: c.num, name: c.name, src: srcName, text: ok ? c.text : "" }; if (ok) added++; return; }
+      if (!ok) return;                                                    // 这次没下成，原来的不动
+      if (!old.text || old.src === srcName || wbSame(old.text, c.text)) {  // 原来是空的 / 同一个站重下 / 内容一样：直接换
+        if (!old.text) added++; else if (!wbSame(old.text, c.text)) replaced++;
+        old.text = c.text; old.src = srcName; return;
+      }
+      conflicts.push({ key: k, name: c.name, old: { src: old.src, text: old.text, name: old.name }, neu: { src: srcName, text: c.text } });
+    });
+    const commit = async (choices) => {       // choices: {key: "old"|"new"}，没给的默认用新的
+      let useNew = 0;
+      for (const cf of conflicts) if ((choices && choices[cf.key]) !== "old") { map[cf.key].text = cf.neu.text; map[cf.key].src = cf.neu.src; useNew++; }
+      const total = await wbWrite(id, key, book, map, exist);
+      return { id, total, useNew };
+    };
+    return { id, exist: !!exist, added, replaced, conflicts, commit };
+  }
+  window.sfWebMerge = wbMerge;   // 留个口子方便自测
+
+  // 冲突的章节让你一章章挑：章节名、两边来源、各一小块可以滚动的预览
+  function showConflicts(conflicts, onDone) {
+    const box = $("webConflict"); box.textContent = ""; box.hidden = false;
+    box.style.cssText = "display:flex;flex-direction:column;gap:10px";
+    box.append(el("p", "note warn", "有 " + conflicts.length + " 章书架里已经有了，是从别的站下的，内容不一样。每章只能留一个，挑一下："));
+    const choice = {}; const cards = [];
+    const bulk = el("div", "row fill");
+    const allNew = el("button", "small", "全部用这次新下的"), allOld = el("button", "small", "全部保留原来的");
+    bulk.append(allNew, allOld); box.append(bulk);
+    const io = ("IntersectionObserver" in window) ? new IntersectionObserver(es => {
+      for (const e of es) if (e.isIntersecting) { const f = e.target._fill; if (f) { f(); e.target._fill = null; } io.unobserve(e.target); }
+    }, { rootMargin: "400px" }) : null;
+    conflicts.forEach((cf, i) => {
+      choice[cf.key] = "new";
+      const d = el("div", "item");
+      d.append(el("div", "t", cf.name));
+      const mk = (which, label, side) => {
+        const p = el("div", "pick"), lb = el("label"), rd = el("input");
+        rd.type = "radio"; rd.name = "cf" + i; rd.checked = which === "new";
+        lb.append(rd, document.createTextNode(label + " · " + side.src + " · " + side.text.length + " 字"));
+        const pv = el("div", "pv"); pv.tabIndex = 0;
+        p.append(lb, pv);
+        rd.onchange = () => { if (rd.checked) { choice[cf.key] = which; sync(); } };
+        return { p, rd, pv, text: side.text };
+      };
+      const o = mk("old", "原来的", cf.old), n = mk("new", "这次新下的", cf.neu);
+      const sync = () => { o.rd.checked = choice[cf.key] === "old"; n.rd.checked = choice[cf.key] === "new"; o.p.classList.toggle("on", o.rd.checked); n.p.classList.toggle("on", n.rd.checked); };
+      sync(); cards.push(sync);
+      d.append(n.p, o.p);
+      d._fill = () => { o.pv.textContent = o.text; n.pv.textContent = n.text; };      // 滚到附近才把正文填进去，章节多也不卡
+      if (io) io.observe(d); else d._fill();
+      box.append(d);
+    });
+    allNew.onclick = () => { for (const k in choice) choice[k] = "new"; cards.forEach(f => f()); };
+    allOld.onclick = () => { for (const k in choice) choice[k] = "old"; cards.forEach(f => f()); };
+    const ok = el("button", "primary", "按上面选的存进书架");
+    ok.onclick = async () => { ok.disabled = true; ok.textContent = "保存中…"; if (io) io.disconnect(); await onDone(choice); box.hidden = true; box.textContent = ""; };
+    box.append(ok);
+    box.scrollIntoView({ block: "start" });
+  }
+
+  window.sfShowConflicts = showConflicts;
+
   async function webFinish() {
     const r = webRun;
     const okList = r.list.filter(c => c.st === "ok");
+    $("webConflict").hidden = true;
     if (!okList.length) {
       setWebMsg("webRunMsg", "一章都没下成，没有存进书架。", "warn");
       return;
     }
-
-    const text = composeWebText(r);
     const fail = r.list.filter(c => c.st === "fail").length;
-
-    try {
-      const id = await bookAdd(r.book.title, text, undefined,
-        { platform: r.book.source.name, url: r.book.url, author: r.book.author });
-      r.savedId = id;
+    const done = async (m, choices) => {
+      const res = await m.commit(choices);
+      r.savedId = res.id;
+      const bits = [];
+      if (m.exist) {
+        if (m.added) bits.push("新增 " + m.added + " 章");
+        if (m.replaced) bits.push("更新 " + m.replaced + " 章");
+        if (m.conflicts.length) bits.push("重复的 " + m.conflicts.length + " 章里 " + res.useNew + " 章换成了新下的");
+      }
       setWebMsg("webRunMsg",
-        "下载完成，已存进书架：《" + r.book.title + "》（" + okList.length + " 章）"
-        + (fail ? "，有 " + fail + " 章没下成" : ""),
-        "ok");
+        (m.exist ? "已并进书架上的《" + r.book.title + "》，现在共 " + res.total + " 章" + (bits.length ? "（" + bits.join("，") + "）" : "")
+          : "下载完成，已存进书架：《" + r.book.title + "》（" + okList.length + " 章）")
+        + (fail ? "，这次有 " + fail + " 章没下成" : ""), "ok");
       $("webDone").hidden = false;
       try { await loadBooks(); } catch (e) { }
+    };
+    try {
+      const m = await wbMerge(r.book, r.list, r.book.source.name);
+      if (m.conflicts.length) {
+        setWebMsg("webRunMsg", "下载完成。有 " + m.conflicts.length + " 章和书架上已有的重复了，在下面挑好再存。", "warn");
+        showConflicts(m.conflicts, async choices => {
+          try { await done(m, choices); } catch (e) { setWebMsg("webRunMsg", "存书架失败：" + ((e && e.message) || e), "warn"); }
+        });
+      } else {
+        await done(m, null);
+      }
     } catch (e) {
       setWebMsg("webRunMsg", "存书架失败：" + ((e && e.message) || e), "warn");
     }

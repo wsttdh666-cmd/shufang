@@ -843,7 +843,19 @@
       setWebMsg("webNotice", "这个站没打开：" + ((e && e.message) || e) + " 换搜索结果里别的站试试。", "warn");
       $("webTitle").textContent = result.title || "加载失败";
       $("webAvail").textContent = "";
-      $("webChList").textContent = "";
+      // 打不开时直接给出一键按钮：抓这个站源码（发开发者调）、复制网址。不用手动找/粘网址
+      const box = $("webChList"); box.textContent = "";
+      const row = el("div", "row");
+      const grab = el("button", "small primary", "抓这个站源码（发给开发者）");
+      grab.onclick = async () => {
+        grab.disabled = true; grab.textContent = "抓取中…";
+        const msg = await grabSource(result.url);
+        grab.textContent = msg; setTimeout(() => { grab.textContent = "抓这个站源码（发给开发者）"; grab.disabled = false; }, 6000);
+      };
+      const cp = el("button", "small", "复制网址");
+      cp.onclick = async () => { try { await navigator.clipboard.writeText(result.url); cp.textContent = "已复制"; } catch (e2) { cp.textContent = result.url; } };
+      row.append(grab, cp); box.append(row);
+      box.append(el("p", "hint", "网址：" + result.url));
     } finally {
       clearInterval(timer);
       webLoading = false;
@@ -1286,12 +1298,10 @@
   renderSources();
 
   /* ---------- 调试：抓网页源码存到下载（给开发者对着真实 HTML 调解析） ---------- */
-  if ($("dbgGrab")) $("dbgGrab").onclick = async () => {
-    let url = ($("dbgUrl").value || "").trim();
-    if (!url) { $("dbgMsg").textContent = "先粘网址"; return; }
+  // 用 App 自己的 WebView 抓 url 源码存到 下载/书房，返回提示文字
+  async function grabSource(url) {
+    if (!NATIVE) return "只能在 App 里用";
     if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-    if (!NATIVE) { $("dbgMsg").textContent = "只能在 App 里用"; return; }
-    $("dbgMsg").textContent = "抓取中…（用浏览器内核，可能十几秒）";
     try {
       let html = "";
       try { const r = await fetchRendered(url, DESKTOP_UA, 25000); html = r.html; }
@@ -1299,8 +1309,15 @@
       let host = "site"; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { }
       const name = "调试_" + host + "_" + Date.now() + ".html";
       const res = await Capacitor.nativePromise("AppTools", "save", { name, mime: "text/html", text: html });
-      $("dbgMsg").textContent = "已存到" + ((res && res.where) || "下载/书房") + "：" + name + "（" + html.length + " 字）";
-    } catch (e) { $("dbgMsg").textContent = "失败：" + ((e && e.message) || e); }
+      return "已存：" + name + "（" + html.length + " 字），告诉我就行";
+    } catch (e) { return "失败：" + (((e && e.message) || e) + "").slice(0, 30); }
+  }
+
+  if ($("dbgGrab")) $("dbgGrab").onclick = async () => {
+    const url = ($("dbgUrl").value || "").trim();
+    if (!url) { $("dbgMsg").textContent = "先粘网址"; return; }
+    $("dbgMsg").textContent = "抓取中…（用浏览器内核，可能十几秒）";
+    $("dbgMsg").textContent = await grabSource(url);
   };
 
 })();

@@ -336,9 +336,28 @@ public class AppToolsPlugin extends Plugin {
             try { ua0 = android.webkit.WebSettings.getDefaultUserAgent(getContext()); } catch (Throwable ignore) {}
         }
         final String ua = ua0 == null ? "" : ua0;
+        final boolean direct = call.getBoolean("direct", false);
         new Thread(() -> {
             CookieManager cm = CookieManager.getInstance();
             try { cm.setAcceptCookie(true); } catch (Throwable ignore) {}
+            // direct：开着 VPN 时绕开它直连（小说站走代理常常连不上）。直连没成就照常走下面的老路。
+            if (direct && "GET".equalsIgnoreCase(method)) {
+                String dhost = "";
+                try { dhost = new URL(start).getHost(); } catch (Throwable ignore) {}
+                Long bad = directBad.get(dhost);
+                if (bad == null || System.currentTimeMillis() - bad > 10 * 60 * 1000) {
+                    try {
+                        JSObject r = directGet(start, follow, ua, referer, cm);
+                        if (r != null) {
+                            int st = r.optInt("status", 0);
+                            // 直连被拒（403/429/5xx）就别认了，走老路再试一次；正常结果直接用
+                            if (!(st == 403 || st == 429 || st >= 500)) { call.resolve(r); return; }
+                        }
+                    } catch (Throwable t) {
+                        directBad.put(dhost, System.currentTimeMillis());   // 这个站直连不通，十分钟内不再试，免得每次白等
+                    }
+                }
+            }
             String url = start;
             try {
                 for (int hop = 0; hop < 6; hop++) {
@@ -397,6 +416,53 @@ public class AppToolsPlugin extends Plugin {
                 call.reject(String.valueOf(e.getMessage()));
             }
         }).start();
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> directBad = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // 绕开 VPN 的 GET。返回 null 表示「没开 VPN / 绕不了」，调用方照常走；连接失败会抛异常，也由调用方照常再试。
+    private JSObject directGet(String start, boolean follow, String ua, String referer, CookieManager cm) throws Exception {
+        NetBind.Target t = NetBind.find(getContext());
+        if (t == null) return null;
+        if (!NetBind.resolvable(new URL(start).getHost())) return null;
+        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+            .socketFactory(NetBind.factory(t))
+            .proxy(java.net.Proxy.NO_PROXY)          // 不走 VPN 设的系统代理，否则等于没绕
+            .followRedirects(false).followSslRedirects(false)
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .build();
+        try {
+            String url = start;
+            for (int hop = 0; hop < 6; hop++) {
+                okhttp3.Request.Builder rb = new okhttp3.Request.Builder().url(url)
+                    .header("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8")
+                    .header("Accept-Language", "zh-CN,zh;q=0.9");
+                if (!ua.isEmpty()) rb.header("User-Agent", ua);
+                if (referer != null && !referer.isEmpty()) rb.header("Referer", referer);
+                String cookie = cm.getCookie(url);
+                if (cookie != null && !cookie.isEmpty()) rb.header("Cookie", cookie);
+                try (okhttp3.Response resp = client.newCall(rb.build()).execute()) {
+                    int code = resp.code();
+                    for (String v : resp.headers("Set-Cookie")) cm.setCookie(url, v);
+                    String location = resp.header("Location");
+                    if (code >= 300 && code < 400 && location != null) {
+                        String next = new URL(new URL(url), location).toString();
+                        if (follow) { url = next; continue; }
+                        return new JSObject().put("status", code).put("url", url).put("location", next).put("data", "").put("direct", true);
+                    }
+                    okhttp3.ResponseBody rbody = resp.body();
+                    byte[] body = rbody == null ? new byte[0] : rbody.bytes();
+                    cm.flush();
+                    return new JSObject().put("status", code).put("url", url).put("location", "")
+                        .put("data", Base64.encodeToString(body, Base64.NO_WRAP)).put("direct", true);
+                }
+            }
+            throw new Exception("跳转太多次了");
+        } finally {
+            try { client.connectionPool().evictAll(); client.dispatcher().executorService().shutdown(); } catch (Throwable ignore) {}
+        }
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

@@ -31,12 +31,12 @@
     return Promise.race([promise, timer]).finally(() => clearTimeout(t));
   }
 
-  async function fetchPage(url, timeout = 9000, ua = UA) {
-    let html;
+  async function fetchPage(url, timeout = 14000, ua = UA, direct = true) {
+    let html, finalUrl = url;
     if (NATIVE) {
       let r;
       try {
-        r = await withTimeout(Capacitor.nativePromise("AppTools", "get", { url, redirect: true, ua }), timeout);
+        r = await withTimeout(Capacitor.nativePromise("AppTools", "get", { url, redirect: true, ua, direct }), timeout);
       } catch (e) {
         throw new Error("连不上：" + ((e && e.message) || e));
       }
@@ -44,7 +44,7 @@
         throw new Error("网站拦了请求（HTTP " + r.status + "），可能需要人机验证或稍后再试");
       if (r.status === 301 || r.status === 302) {
         const loc = r.location || "";
-        if (loc) return fetchPage(loc.startsWith("http") ? loc : new URL(loc, url).href, timeout, ua);
+        if (loc) return fetchPage(loc.startsWith("http") ? loc : new URL(loc, url).href, timeout, ua, direct);
         throw new Error("网站跳转了但没给新地址（HTTP " + r.status + "）");
       }
       if (r.status !== 200) throw new Error("HTTP " + r.status);
@@ -52,6 +52,7 @@
         ? Uint8Array.from(atob(r.data), c => c.charCodeAt(0))
         : new Uint8Array(0);
       html = decode(bytes);
+      if (r.url) finalUrl = r.url;           // 跟过跳转后的真实网址
     } else {
       const ctrl = new AbortController();
       const to = setTimeout(() => ctrl.abort(), timeout);
@@ -62,7 +63,7 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       html = await res.text();
     }
-    return { html, doc: new DOMParser().parseFromString(html, "text/html") };
+    return { html, doc: new DOMParser().parseFromString(html, "text/html"), url: finalUrl };
   }
 
   // 用隐藏 WebView 渲染页面（执行 JS、带 cookie），能过大多数反爬。只在 App 里可用。
@@ -88,7 +89,7 @@
 
   async function fetchSmart(url, timeout, ua) {
     try {
-      return await fetchPage(url, timeout || 9000, ua || UA);
+      return await fetchPage(url, timeout || 16000, ua || UA);
     } catch (e) {
       const msg = String((e && e.message) || e);
       if (NATIVE && /HTTP 403|拦了请求|超时|连不上|HTTP 5/.test(msg)) {
@@ -161,6 +162,203 @@
   /* ============================================================
      解析规则：笔趣阁通用 —— 覆盖绝大多数镜像站
      ============================================================ */
+
+  /*CATALOG-BEGIN*/
+  // ───── 通用目录提取：不认站点的 CSS 结构，只认「这本书的章节链接长什么样」 ─────
+  const urlNoHash = u => String(u || "").replace(/#.*$/, "");
+  const urlShape = u => { try { const x = new URL(u); return x.pathname.replace(/\d+/g, "N") + (x.search ? "?" : ""); } catch (e) { return ""; } };
+  const bookIdOf = u => { try { return (new URL(u).pathname.match(/\/(\d{3,})(?:[\/_.]|$)/) || [])[1] || ""; } catch (e) { return ""; } };
+  const NAV_TEXT = /^(上一页|下一页|上页|下页|首页|尾页|末页|目录|章节目录|全部章节|更多章节|查看目录|完整目录|查看全部章节|加入书架|我的书架|书架|开始阅读|立即阅读|点击阅读|从头阅读|继续阅读|免费阅读|阅读|在线阅读|txt下载|下载|返回|投推荐票|上一章|下一章|.*>>|<<.*)$/i;
+
+  // 一页里属于这本书的章节链接（按出现顺序，可能有重复——「最新章节」那一小块常常和正式目录重复）
+  function chapterLinksOf(doc, pageUrl) {
+    const id = bookIdOf(pageUrl);
+    if (!id) return [];
+    const here = urlNoHash(pageUrl).replace(/\?.*$/, "");
+    const cand = [];
+    for (const a of doc.querySelectorAll("a[href]")) {
+      const href = a.getAttribute("href");
+      if (!href || href === "#" || /^javascript:/i.test(href)) continue;
+      let abs; try { abs = urlNoHash(new URL(href, pageUrl).href); } catch (e) { continue; }
+      if (abs.indexOf(id) < 0) continue;
+      if (abs.replace(/\?.*$/, "") === here) continue;                 // 指回本页（含翻页参数）的不是章节
+      const name = cleanStr(a.textContent);
+      if (!name || name.length > 80 || NAV_TEXT.test(name)) continue;
+      cand.push({ url: abs, name, shape: urlShape(abs) });
+    }
+    if (!cand.length) return [];
+    // 章节链接的网址「形状」都一样（/xs/N/N.html），数量最多的那种形状就是章节
+    const cnt = new Map();
+    for (const c of cand) cnt.set(c.shape, (cnt.get(c.shape) || 0) + 1);
+    let best = "", bestN = 0;
+    for (const [k, n] of cnt) if (n > bestN) { best = k; bestN = n; }
+    return cand.filter(c => c.shape === best);
+  }
+
+  // 目录的其它分页（下拉框里的「第101-200条」那种）
+  function catalogPagesOf(doc, pageUrl, chapterShape) {
+    // 返回下拉框里的全部分页（含当前页），按下拉框的顺序——这就是目录的真实页序
+    const id = bookIdOf(pageUrl), out = [], seen = new Set();
+    for (const o of doc.querySelectorAll("select option[value]")) {
+      const v = o.getAttribute("value");
+      if (!v || /^javascript:/i.test(v)) continue;
+      let abs; try { abs = urlNoHash(new URL(v, pageUrl).href); } catch (e) { continue; }
+      if (/^\d+$/.test(v.trim())) continue;                            // 纯页码，不是地址
+      if (id && abs.indexOf(id) < 0) continue;
+      if (chapterShape && urlShape(abs) === chapterShape) continue;      // 「跳到某章」的下拉框，不是目录分页
+      if (seen.has(abs)) continue;
+      seen.add(abs); out.push(abs);
+      if (out.length >= 150) break;
+    }
+    return out;
+  }
+  function nextCatalogPage(doc, pageUrl) {
+    const id = bookIdOf(pageUrl);
+    for (const a of doc.querySelectorAll("a[href]")) {
+      if (!/^(下一页|下页|下一页\s*[>»›]+)$/.test(cleanStr(a.textContent))) continue;
+      const href = a.getAttribute("href");
+      if (!href || href === "#" || /^javascript:/i.test(href)) continue;
+      let abs; try { abs = urlNoHash(new URL(href, pageUrl).href); } catch (e) { continue; }
+      if (id && abs.indexOf(id) < 0) continue;
+      if (abs === urlNoHash(pageUrl)) continue;
+      return abs;
+    }
+    return null;
+  }
+  // 「章节目录 / 全部章节 / 更多章节」这类通往完整目录的链接
+  function fullCatalogLink(doc, pageUrl) {
+    const id = bookIdOf(pageUrl);
+    for (const a of doc.querySelectorAll("a[href]")) {
+      const t = cleanStr(a.textContent);
+      if (!/^(章节目录|全部章节|更多章节|查看目录|完整目录|查看全部章节|查看更多章节|全部目录|目录)[\s>»›]*$/.test(t)) continue;
+      const href = a.getAttribute("href");
+      if (!href || href === "#" || /^javascript:/i.test(href)) continue;
+      let abs; try { abs = urlNoHash(new URL(href, pageUrl).href); } catch (e) { continue; }
+      if (id && abs.indexOf(id) < 0) continue;
+      if (abs.replace(/\?.*$/, "") === urlNoHash(pageUrl).replace(/\?.*$/, "")) continue;
+      return abs;
+    }
+    return null;
+  }
+
+  const CN_NUM = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  function chapterNo(name) {
+    const m = String(name).match(/第\s*([0-9]+|[零〇一二两三四五六七八九十百千]+)\s*[章节回话]/);
+    if (!m) return NaN;
+    if (/^[0-9]+$/.test(m[1])) return parseInt(m[1], 10);
+    let total = 0, cur = 0;
+    for (const ch of m[1]) {
+      if (ch in CN_NUM) cur = CN_NUM[ch];
+      else if (ch === "十") { total += (cur || 1) * 10; cur = 0; }
+      else if (ch === "百") { total += (cur || 1) * 100; cur = 0; }
+      else if (ch === "千") { total += (cur || 1) * 1000; cur = 0; }
+    }
+    return total + cur;
+  }
+  // 顺序有多「顺」：相邻两章章号递增的对数 − 递减的对数
+  function orderScore(list) {
+    let up = 0, down = 0, prev = NaN;
+    for (const c of list) {
+      const n = chapterNo(c.name);
+      if (isNaN(n)) continue;
+      if (!isNaN(prev)) { if (n > prev) up++; else if (n < prev) down++; }
+      prev = n;
+    }
+    return { up, down };
+  }
+  // 去重并理顺顺序。重复的章节（页面顶上的「最新章节」块）留哪一处，看哪种留法顺序更顺。
+  function tidyChapters(links) {
+    const dedupe = keepLast => {
+      const seen = new Set(), out = [];
+      const arr = keepLast ? links.slice().reverse() : links;
+      for (const c of arr) { const k = c.url.replace(/^https?:/, ""); if (seen.has(k)) continue; seen.add(k); out.push(c); }
+      return keepLast ? out.reverse() : out;
+    };
+    const settle = list => {
+      let sc = orderScore(list);
+      // 开头残留的「最新章节」块：一小段连着倒数的章号（370、369、368…），后面才是从头开始的正式目录
+      if (list.length > 12) {
+        let k = 0;
+        while (k < 30 && k + 1 < list.length) {
+          const x = chapterNo(list[k].name), y = chapterNo(list[k + 1].name);
+          if (isNaN(x) || isNaN(y) || !(x > y && x - y <= 3)) break;
+          k++;
+        }
+        if (k < 30 && k + 1 < list.length) {       // 连数 30 个还在倒数，那是整本倒序的目录，不是「最新章节」小块
+          const headLow = chapterNo(list[k].name), after = chapterNo(list[k + 1].name);
+          if (!isNaN(headLow) && !isNaN(after) && after < headLow) {
+            const head = list.slice(0, k + 1).reverse();
+            list = list.slice(k + 1).concat(head);
+            sc = orderScore(list);
+          }
+        }
+      }
+      if (sc.down > sc.up * 2 && sc.down >= 3) { list = list.slice().reverse(); sc = orderScore(list); }   // 整个目录是倒着排的
+      return { list, sc };
+    };
+    const ra = settle(dedupe(true)), rb = settle(dedupe(false));
+    const list = (rb.sc.up - rb.sc.down) > (ra.sc.up - ra.sc.down) ? rb.list : ra.list;
+    return list.map((c, i) => ({ num: i + 1, name: c.name, url: c.url, state: "可导", pick: true }));
+  }
+
+  // 读出整本书的完整目录：先看本页；有「完整目录」链接就跟过去；有分页就把每页都读回来
+  async function loadCatalog(get, doc, pageUrl, onProgress) {
+    let links = chapterLinksOf(doc, pageUrl);
+    let catDoc = doc, catUrl = pageUrl, keep = [];
+    const full = fullCatalogLink(doc, pageUrl);
+    if (full) {
+      try {
+        const r = await get(full);
+        const l2 = chapterLinksOf(r.doc, full);
+        const more = catalogPagesOf(r.doc, full).length > 1 || nextCatalogPage(r.doc, full);
+        if (l2.length > links.length || (more && l2.length >= 5)) {
+          // 简介页上已有的那几十章也留着（有的站「更多章节」是从第 2 页开始的），后面统一去重理顺
+          keep = links; links = l2; catDoc = r.doc; catUrl = full;
+        }
+      } catch (e) { }
+    }
+    const pages = catalogPagesOf(catDoc, catUrl, links.length ? links[0].shape : "");
+    let all = [];
+    if (pages.length > 1) {
+      // 下拉框给出了全部分页：按它的顺序拼。已经读过的页（简介页、当前目录页）直接用，其余几页一起读
+      const norm = u => urlNoHash(u).replace(/^https?:/, "").replace(/\/$/, "");
+      const have = new Map();
+      if (keep.length) have.set(norm(pageUrl), keep);
+      have.set(norm(catUrl), links);
+      const got = pages.map(u => have.get(norm(u)) || null);
+      const todo = []; got.forEach((g, i) => { if (!g) todo.push(i); });
+      let next = 0, done = 0;
+      const worker = async () => {
+        while (next < todo.length) {
+          const i = todo[next++];
+          try { got[i] = chapterLinksOf((await get(pages[i])).doc, pages[i]); } catch (e) { got[i] = []; }
+          done++; if (onProgress) onProgress(done, todo.length);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      // 没出现在下拉框里的已读页（少见）放最前
+      const inSel = new Set(pages.map(norm));
+      if (keep.length && !inSel.has(norm(pageUrl))) all = all.concat(keep);
+      if (!inSel.has(norm(catUrl))) all = all.concat(links);
+      for (const g of got) if (g) all = all.concat(g);
+    } else {
+      all = keep.concat(links);
+      // 只有「下一页」：一页页跟下去
+      let d = catDoc, u = catUrl; const seen = new Set([urlNoHash(catUrl)]);
+      for (let i = 0; i < 120; i++) {
+        const nx = nextCatalogPage(d, u);
+        if (!nx || seen.has(nx)) break;
+        seen.add(nx);
+        let r; try { r = await get(nx); } catch (e) { break; }
+        const l = chapterLinksOf(r.doc, nx);
+        if (!l.length) break;
+        all = all.concat(l); d = r.doc; u = nx;
+        if (onProgress) onProgress(i + 2, 0);
+      }
+    }
+    return tidyChapters(all);
+  }
+  /*CATALOG-END*/
 
   const RULE_BIQUGE = {
     name: "笔趣阁通用",
@@ -342,8 +540,19 @@
         /推荐阅读.{0,80}/g,
         /收藏本站.{0,40}/g,
         /加入书签.{0,20}/g,
+        /请退出浏览器阅读模式.{0,40}/g,
+        /教你如何设置阅读页面.{0,20}/g,
+        /【本章有错误.{0,20}/g,
+        /^.{0,30}（第\s*\d+\s*页）\s*$/gm,
+        /^.{0,6}如果章节错误.{0,20}$/gm,
+        /^\s*第\s*[（(]\s*\d+\s*\/\s*\d+\s*[）)]\s*页\s*$/gm,
+        /^\s*[（(]\s*页\s*[）)]\s*$/gm,
+        /^\s*[（(]?本章完[）)]?\s*$/gm,
       ];
       for (const p of adPatterns) text = text.replace(p, "");
+      // 正文后面拖着的「热门小说 / 推荐阅读」书单：只在靠后的位置出现时才砍，免得误伤正文
+      const tail = text.search(/\n\s*(热门小说|推荐阅读|相关推荐|猜你喜欢|最新小说|新书推荐)\s*\n/);
+      if (tail > text.length * 0.6) text = text.slice(0, tail);
       text = text.replace(/\n{3,}/g, "\n\n").trim();
 
       return { text };
@@ -476,7 +685,7 @@
   async function fetchEngPage(eng, url, keyword, first) {
     let doc, html = "", results = [];
     const raw = async () => {
-      try { ({ doc, html } = await fetchPage(url, 12000, UA)); results = parseSerp(doc, eng.host, keyword); }
+      try { ({ doc, html } = await fetchPage(url, 12000, UA, false)); results = parseSerp(doc, eng.host, keyword); }
       catch (e) { html = ""; results = []; }
     };
     const rendered = async () => {
@@ -490,7 +699,7 @@
       if (isCaptcha(html) && eng.warmup) {
         // App 里存的旧 cookie 可能已经被标记，清掉重新拿一个干净的会话再试
         try { await Capacitor.nativePromise("AppTools", "logout", { url: eng.warmup, domain: "." + eng.host }); } catch (e) { }
-        try { await fetchPage(eng.warmup, 10000, UA); } catch (e) { }
+        try { await fetchPage(eng.warmup, 10000, UA, false); } catch (e) { }
         await raw();
         if (results.length) return results;
       }
@@ -513,7 +722,7 @@
         try { const c = await Capacitor.nativePromise("AppTools", "cookieNames", { url: eng.warmup }); has = !!(c && c.names && c.names.length); }
         catch (e) { has = false; }
       }
-      if (!has) { try { await fetchPage(eng.warmup, 10000, UA); } catch (e) { } }
+      if (!has) { try { await fetchPage(eng.warmup, 10000, UA, false); } catch (e) { } }
     }
 
     // 后面几页顺序抓，空了就停
@@ -574,24 +783,32 @@
      书籍详情与章节下载
      ============================================================ */
 
-  async function loadWebBook(source, url, fallbackTitle, preDoc) {
+  async function loadWebBook(source, url, fallbackTitle, preDoc, quick, onProgress) {
+    // quick：只走直连、限时短，不动用浏览器内核（给「点一下马上出目录」用）
     const rule = RULES[source.type || "biquge"];
     if (!rule) throw new Error("不支持的源站类型");
-    let doc = preDoc || (await fetchSmart(url)).doc;
-    let book = rule.book(doc, url);
-    // 没读到目录时，顺着"章节目录""开始阅读"再进一层
+    const get = quick ? (u => fetchPage(u, 9000)) : fetchSmart;
+    let doc = preDoc;
+    if (!doc) { const r0 = await get(url); doc = r0.doc; if (r0.url) url = r0.url; }   // 用跳转后的真实网址算章节链接
+    let book = rule.book(doc, url);          // 书名、作者、简介；目录用下面通用的办法读
+    let chapters = [];
+    try { chapters = await loadCatalog(get, doc, url, onProgress); } catch (e) { chapters = []; }
+    if (chapters.length >= 3 && chapters.length >= book.chapters.length * 0.5) book.chapters = chapters;
+    // 还没读到目录时，顺着「章节目录」「开始阅读」再进一层
     if (!book.chapters.length) {
       const link = findCatalogLink(doc, url);
       if (link && link !== url) {
         try {
-          const r2 = await fetchSmart(link);
-          const b2 = rule.book(r2.doc, link);
-          if (b2.chapters.length) { book = b2; url = link; }
+          const r2 = await get(link);
+          let c2 = await loadCatalog(get, r2.doc, link, onProgress);
+          if (!c2.length) c2 = rule.book(r2.doc, link).chapters;
+          if (c2.length) { book.chapters = c2; url = link; }
         } catch (e) { }
       }
     }
-    // 没抓到书名就用搜索结果里的书名——只要有章节就能打开（很多站标题结构各异）
-    if (!book.title) book.title = cleanStr(fallbackTitle) || "未命名";
+    // 页面上读到的书名跟搜的对不上（比如读成了「小说简介」）就用搜索结果里的书名
+    const fb = cleanStr(fallbackTitle);
+    if (!book.title || (fb && !relevant(book.title, fb) && !relevant(fb, book.title))) book.title = fb || book.title || "未命名";
     if (!book.chapters.length) throw new Error("这个站没读到章节目录，换结果里别的站试试。");
     book.url = url;
     book.source = source;
@@ -915,7 +1132,13 @@
 
     let grabbedHtml = "", pageUrl = result.url;
     try {
-      if (NATIVE) {
+      // 先直接读（开着 VPN 也会绕开它直连，一般一两秒就有目录）；读不到再打开网页让你自己点
+      let quick = null;
+      try { quick = await loadWebBook(result.source, result.url, result.title, null, true); } catch (e) { quick = null; }
+      const partial = quick && quick.chapters.length < 15 ? quick : null;   // 章数太少多半只是「最新章节」那几条
+      if (quick && !partial) {
+        webBook = quick;
+      } else if (NATIVE) {
         // 像浏览器一样：直接把这个结果的网页打开给你看，你点「下载这本书」再读目录
         clearInterval(timer);
         setWebMsg("webNotice", "已打开《" + (result.title || "") + "》的网页。看到目录后点右上角「下载这本书」。");
@@ -923,12 +1146,18 @@
           url: result.url, ua: UA, label: "下载这本书",
           hint: "这就是搜到的网页。看到章节目录后点右上角「下载这本书」；如果这页是正文或简介，先在页面里点进「目录」再点。"
         });
-        if (!r || r.cancelled || !r.data) {       // 你没点下载就关了：回到搜索结果
+        if (!r || r.cancelled || !r.data) {       // 你没点下载就关了
+          if (partial) { webBook = partial; showWebBook(); return; }    // 直连读到过一些章节，就先用它
           $("webInfo").hidden = true;
           return;
         }
         grabbedHtml = decode(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)));
         pageUrl = r.url || result.url;
+        if (/net::ERR_|id="main-frame-error"/.test(grabbedHtml)) {
+          grabbedHtml = "";
+          if (partial) { webBook = partial; showWebBook(); return; }
+          throw new Error("这个网页在 App 内的浏览器里打不开（开着 VPN 时常见）。");
+        }
         setWebMsg("webNotice", "正在读目录…");
         const doc = new DOMParser().parseFromString(grabbedHtml, "text/html");
         let src = result.source;

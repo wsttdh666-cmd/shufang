@@ -61,6 +61,7 @@ public class LoginActivity extends Activity {
         // 抓取模式（搜书用）：右上角按钮变成「下载这本书」，点了把当前页面整页带回 App
         final String grabLabel = getIntent().getStringExtra("grab");
         if (grabLabel != null && !grabLabel.isEmpty()) {
+            grabMode = true;
             bar.addView(button("关闭", v -> finish()));
             Button go = button(grabLabel, v -> grabAndFinish());
             go.setTextColor(Color.WHITE);
@@ -105,9 +106,26 @@ public class LoginActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String pageUrl) {
+                // 抓取模式：记住第一个真正打开的站，之后不许页面把你拐去别的站（小说站常见的广告跳转）
+                if (grabMode && homeSite == null && pageUrl != null && pageUrl.startsWith("http")) {
+                    try { homeSite = site(Uri.parse(pageUrl).getHost()); } catch (Exception ignore) {}
+                }
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+                if (grabMode && !(scheme.equals("http") || scheme.equals("https"))) return true;   // 抓取模式不跳去别的 App
+                if (grabMode && homeSite != null && request.isForMainFrame()) {
+                    String to = site(uri.getHost());
+                    // 页面自己（不是你点的）要跳去别的站：多半是广告，拦下并说一声；你亲手点的链接照常放行
+                    if (to != null && !to.equals(homeSite) && !request.hasGesture()) {
+                        try { android.widget.Toast.makeText(LoginActivity.this, "已拦下一次自动跳转：" + uri.getHost(), android.widget.Toast.LENGTH_SHORT).show(); } catch (Exception ignore) {}
+                        return true;
+                    }
+                }
                 if (scheme.equals("http") || scheme.equals("https")) return false;
                 // 微信、QQ 登录这类会跳到别的 App
                 try {
@@ -123,6 +141,16 @@ public class LoginActivity extends Activity {
     }
 
     private boolean grabbing = false;
+    private boolean grabMode = false;
+    private String homeSite = null;
+
+    // 取域名的最后两段当作「同一个站」的标记：www.abc.cc 和 m.abc.cc 算同一个站
+    private static String site(String host) {
+        if (host == null) return null;
+        String[] p = host.toLowerCase().split("\\.");
+        if (p.length <= 2) return host.toLowerCase();
+        return p[p.length - 2] + "." + p[p.length - 1];
+    }
 
     // 把当前页面（就是你眼前看到的这一页）的网址和整页内容交回给 App
     private void grabAndFinish() {

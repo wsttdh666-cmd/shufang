@@ -10,7 +10,7 @@
   // 搜索引擎（"找书"入口）：默认 Bing，反爬宽松、结果好解析。可在 localStorage sf:engine 覆盖
   // 搜索引擎预设（"找书"入口）。render:true 用隐藏 WebView 渲染（JS 重的引擎必须）
   const ENGINES = {
-    quark: { name: "夸克", base: "https://quark.sm.cn/s?q=", host: "sm.cn", render: false, warmup: "https://quark.sm.cn/" },
+    quark: { name: "夸克", base: "https://quark.sm.cn/s?q=", host: "sm.cn", render: false, warmup: "https://quark.sm.cn/", pages: 3, pageParam: "&page=" },
     bing: { name: "Bing", base: "https://cn.bing.com/search?q=", host: "bing.com", render: false, quote: true },
     so360: { name: "360", base: "https://www.so.com/s?q=", host: "so.com", render: false },
     sogou: { name: "搜狗", base: "https://www.sogou.com/web?query=", host: "sogou.com", render: true },
@@ -181,8 +181,13 @@
         if (e && e.textContent.trim().length < 60) { title = cleanStr(e.textContent); break; }
       }
       if (!title) {
-        const h1 = doc.querySelector("h1");
+        const h1 = doc.querySelector("h1, h2.title, .title");
         if (h1 && h1.textContent.trim().length < 60) title = cleanStr(h1.textContent);
+      }
+      // 再兜底：用 <title> 标签，砍掉"_最新章节/_笔趣阁/_站名"之类后缀
+      if (!title) {
+        const dt = cleanStr((doc.querySelector("title") || {}).textContent || "");
+        if (dt) title = dt.split(/[_\-—|（(]/)[0].replace(/最新章节|全文阅读|在线阅读|免费阅读|小说/g, "").trim().slice(0, 40);
       }
 
       // 作者
@@ -408,12 +413,10 @@
     return out;
   }
 
-  async function searchViaEngine(keyword) {
-    const eng = ENG();
-    // 先访问首页拿会话 cookie，否则夸克等会把无 cookie 的请求当机器人、返回验证码页（原生 get 共享 CookieManager，会自动带上）
-    if (eng.warmup) { try { await fetchPage(eng.warmup, 10000, DESKTOP_UA); } catch (e) { } }
-    const q = eng.quote ? '"' + keyword + '" 小说' : keyword + " 小说";
-    const url = eng.base + encodeURIComponent(q);
+  const isCaptcha = h => /punish|captcha|x5sec|validate|滑动|拖动|人机验证|verify/i.test(h || "");
+
+  // 抓一页搜索结果并解析（checkCaptcha：仅第一页做验证码兜底/报错）
+  async function fetchEngPage(eng, url, keyword, checkCaptcha) {
     let doc, html;
     if (eng.render && NATIVE) {
       ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 22000));
@@ -421,20 +424,36 @@
       try { ({ doc, html } = await fetchPage(url, 12000, DESKTOP_UA)); }
       catch (e) { if (NATIVE) ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 22000)); else throw e; }
     }
-    const isCaptcha = h => /punish|captcha|x5sec|validate|滑动|拖动|人机验证|verify/i.test(h || "");
     let results = parseSerp(doc, eng.host, keyword);
-    // 被验证码拦了：用隐藏 WebView 渲染，执行反爬 JS，常能自动过验证
-    if (!results.length && isCaptcha(html) && NATIVE && !eng.render) {
-      try {
-        ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 25000));
-        results = parseSerp(doc, eng.host, keyword);
-      } catch (e) { }
+    if (checkCaptcha && !results.length && isCaptcha(html) && NATIVE && !eng.render) {
+      try { ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 25000)); results = parseSerp(doc, eng.host, keyword); }
+      catch (e) { }
     }
-    // 还是被拦且没结果：给明确提示，别静默返回 0
-    if (!results.length && isCaptcha(html)) {
+    if (checkCaptcha && !results.length && isCaptcha(html)) {
       throw new Error(eng.name + '被限流了（需要人机验证），这多半是短时间搜太多次。等几分钟再搜，或在密钥页换个引擎，或用上面的「粘贴网址」直接下。');
     }
-    return results.map(r => ({
+    return results;
+  }
+
+  async function searchViaEngine(keyword) {
+    const eng = ENG();
+    // 先访问首页拿会话 cookie，否则夸克等会把无 cookie 的请求当机器人、返回验证码页
+    if (eng.warmup) { try { await fetchPage(eng.warmup, 10000, DESKTOP_UA); } catch (e) { } }
+    const q = eng.quote ? '"' + keyword + '" 小说' : keyword + " 小说";
+    const pages = eng.pages || 1;
+    const pageUrl = p => eng.base + encodeURIComponent(q) + (eng.pageParam && p > 1 ? eng.pageParam + p : "");
+
+    // 第一页做验证码兜底；后面几页并行、尽力而为（失败忽略），多翻几页能出更多站
+    let all = await fetchEngPage(eng, pageUrl(1), keyword, true);
+    if (pages > 1) {
+      const more = [];
+      for (let p = 2; p <= pages; p++) more.push(fetchEngPage(eng, pageUrl(p), keyword, false).catch(() => []));
+      (await Promise.all(more)).forEach(rs => { all = all.concat(rs); });
+    }
+    // 跨页去重（按书页链接）
+    const seen = new Set(), out = [];
+    for (const r of all) { if (seen.has(r.url)) continue; seen.add(r.url); out.push(r); }
+    return out.map(r => ({
       title: r.title, url: r.url, author: "", latest: "",
       source: { name: r.domain, base: new URL(r.url).origin, type: "biquge", engine: true }
     }));
@@ -480,13 +499,13 @@
      书籍详情与章节下载
      ============================================================ */
 
-  async function loadWebBook(source, url) {
+  async function loadWebBook(source, url, fallbackTitle) {
     const rule = RULES[source.type || "biquge"];
     if (!rule) throw new Error("不支持的源站类型");
     let { doc } = await fetchSmart(url);
     let book = rule.book(doc, url);
-    // 落在简介/文章页没读到目录时，顺着"章节目录""开始阅读"再进一层
-    if (book.title && !book.chapters.length) {
+    // 没读到目录时，顺着"章节目录""开始阅读"再进一层
+    if (!book.chapters.length) {
       const link = findCatalogLink(doc, url);
       if (link && link !== url) {
         try {
@@ -496,8 +515,9 @@
         } catch (e) { }
       }
     }
-    if (!book.title) throw new Error("没在页面上找到书名，这个站的结构可能不一样。换结果里别的站试试。");
-    if (!book.chapters.length) throw new Error("找到了书，但没读到章节目录。换结果里别的站试试。");
+    // 没抓到书名就用搜索结果里的书名——只要有章节就能打开（很多站标题结构各异）
+    if (!book.title) book.title = cleanStr(fallbackTitle) || "未命名";
+    if (!book.chapters.length) throw new Error("这个站没读到章节目录，换结果里别的站试试。");
     book.url = url;
     book.source = source;
     return book;
@@ -773,7 +793,7 @@
     const timer = setInterval(() => { sec++; tick(); }, 1000);
 
     try {
-      webBook = await loadWebBook(result.source, result.url);
+      webBook = await loadWebBook(result.source, result.url, result.title);
       clearInterval(timer);
       showWebBook();
     } catch (e) {

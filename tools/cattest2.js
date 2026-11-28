@@ -283,7 +283,8 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
 
   // 目录的其它分页（下拉框里的「第101-200条」那种）
   function catalogPagesOf(doc, pageUrl, chapterShape) {
-    const id = bookIdOf(pageUrl), out = [], seen = new Set([urlNoHash(pageUrl)]);
+    // 返回下拉框里的全部分页（含当前页），按下拉框的顺序——这就是目录的真实页序
+    const id = bookIdOf(pageUrl), out = [], seen = new Set();
     for (const o of doc.querySelectorAll("select option[value]")) {
       const v = o.getAttribute("value");
       if (!v || /^javascript:/i.test(v)) continue;
@@ -359,28 +360,30 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
       for (const c of arr) { const k = c.url.replace(/^https?:/, ""); if (seen.has(k)) continue; seen.add(k); out.push(c); }
       return keepLast ? out.reverse() : out;
     };
-    const a = dedupe(true), b = dedupe(false);
-    const sa = orderScore(a), sb = orderScore(b);
-    let list = (sb.up - sb.down) > (sa.up - sa.down) ? b : a;
-    let sc = list === a ? sa : sb;
-    // 开头残留的「最新章节」块：一小段连着倒数的章号（370、369、368…），后面才是从头开始的正式目录
-    if (list.length > 12) {
-      let k = 0;
-      while (k < 30 && k + 1 < list.length) {
-        const x = chapterNo(list[k].name), y = chapterNo(list[k + 1].name);
-        if (isNaN(x) || isNaN(y) || !(x > y && x - y <= 3)) break;
-        k++;
-      }
-      if (k < 30 && k + 1 < list.length) {       // 连数 30 个还在倒数，那是整本倒序的目录，不是「最新章节」小块
-        const headLow = chapterNo(list[k].name), after = chapterNo(list[k + 1].name);
-        if (!isNaN(headLow) && !isNaN(after) && after < headLow) {
-          const head = list.slice(0, k + 1).reverse();
-          list = list.slice(k + 1).concat(head);
-          sc = orderScore(list);
+    const settle = list => {
+      let sc = orderScore(list);
+      // 开头残留的「最新章节」块：一小段连着倒数的章号（370、369、368…），后面才是从头开始的正式目录
+      if (list.length > 12) {
+        let k = 0;
+        while (k < 30 && k + 1 < list.length) {
+          const x = chapterNo(list[k].name), y = chapterNo(list[k + 1].name);
+          if (isNaN(x) || isNaN(y) || !(x > y && x - y <= 3)) break;
+          k++;
+        }
+        if (k < 30 && k + 1 < list.length) {       // 连数 30 个还在倒数，那是整本倒序的目录，不是「最新章节」小块
+          const headLow = chapterNo(list[k].name), after = chapterNo(list[k + 1].name);
+          if (!isNaN(headLow) && !isNaN(after) && after < headLow) {
+            const head = list.slice(0, k + 1).reverse();
+            list = list.slice(k + 1).concat(head);
+            sc = orderScore(list);
+          }
         }
       }
-    }
-    if (sc.down > sc.up * 2 && sc.down >= 3) { list = list.slice().reverse(); sc = orderScore(list); }   // 整个目录是倒着排的
+      if (sc.down > sc.up * 2 && sc.down >= 3) { list = list.slice().reverse(); sc = orderScore(list); }   // 整个目录是倒着排的
+      return { list, sc };
+    };
+    const ra = settle(dedupe(true)), rb = settle(dedupe(false));
+    const list = (rb.sc.up - rb.sc.down) > (ra.sc.up - ra.sc.down) ? rb.list : ra.list;
     return list.map((c, i) => ({ num: i + 1, name: c.name, url: c.url, state: "可导", pick: true }));
   }
 
@@ -393,29 +396,39 @@ const pageUrl=process.argv[2];const doc=new JSDOM(fetchRaw(pageUrl)).window.docu
       try {
         const r = await get(full);
         const l2 = chapterLinksOf(r.doc, full);
-        const more = catalogPagesOf(r.doc, full).length || nextCatalogPage(r.doc, full);
+        const more = catalogPagesOf(r.doc, full).length > 1 || nextCatalogPage(r.doc, full);
         if (l2.length > links.length || (more && l2.length >= 5)) {
           // 简介页上已有的那几十章也留着（有的站「更多章节」是从第 2 页开始的），后面统一去重理顺
           keep = links; links = l2; catDoc = r.doc; catUrl = full;
         }
       } catch (e) { }
     }
-    let all = keep.concat(links);
     const pages = catalogPagesOf(catDoc, catUrl, links.length ? links[0].shape : "");
-    if (pages.length) {
-      // 下拉框给出了全部分页：几页一起读，按页序拼
-      const got = new Array(pages.length).fill(null);
+    let all = [];
+    if (pages.length > 1) {
+      // 下拉框给出了全部分页：按它的顺序拼。已经读过的页（简介页、当前目录页）直接用，其余几页一起读
+      const norm = u => urlNoHash(u).replace(/^https?:/, "").replace(/\/$/, "");
+      const have = new Map();
+      if (keep.length) have.set(norm(pageUrl), keep);
+      have.set(norm(catUrl), links);
+      const got = pages.map(u => have.get(norm(u)) || null);
+      const todo = []; got.forEach((g, i) => { if (!g) todo.push(i); });
       let next = 0, done = 0;
       const worker = async () => {
-        while (next < pages.length) {
-          const i = next++;
+        while (next < todo.length) {
+          const i = todo[next++];
           try { got[i] = chapterLinksOf((await get(pages[i])).doc, pages[i]); } catch (e) { got[i] = []; }
-          done++; if (onProgress) onProgress(done, pages.length);
+          done++; if (onProgress) onProgress(done, todo.length);
         }
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
+      // 没出现在下拉框里的已读页（少见）放最前
+      const inSel = new Set(pages.map(norm));
+      if (keep.length && !inSel.has(norm(pageUrl))) all = all.concat(keep);
+      if (!inSel.has(norm(catUrl))) all = all.concat(links);
       for (const g of got) if (g) all = all.concat(g);
     } else {
+      all = keep.concat(links);
       // 只有「下一页」：一页页跟下去
       let d = catDoc, u = catUrl; const seen = new Set([urlNoHash(catUrl)]);
       for (let i = 0; i < 120; i++) {

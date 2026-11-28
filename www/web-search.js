@@ -127,6 +127,31 @@
       .replace(/ /g, " ");
   }
 
+  // 通用正文提取（readability 式）：找页面上文字最密集、链接最少的那块。
+  // 不依赖任何站名选择器，覆盖绝大多数小说站。已用真实页面验证。
+  function readabilityBlock(doc) {
+    let best = null, bestScore = 0;
+    for (const n of doc.querySelectorAll("div, article, section, td")) {
+      const txt = (n.textContent || "").replace(/\s+/g, "");
+      if (txt.length < 200) continue;
+      let linkLen = 0;
+      for (const a of n.querySelectorAll("a")) linkLen += (a.textContent || "").replace(/\s+/g, "").length;
+      const density = txt.length ? linkLen / txt.length : 1;
+      if (density > 0.25) continue;               // 链接太多 = 导航/目录，不是正文
+      const breaks = n.querySelectorAll("br, p").length;
+      const score = txt.length * (1 - density) + breaks * 30;
+      if (score > bestScore) { bestScore = score; best = n; }
+    }
+    // 向下收紧：某个子块占了绝大部分文字就用子块（避免带上外层的按钮栏）
+    if (best) for (let i = 0; i < 3; i++) {
+      const total = (best.textContent || "").replace(/\s+/g, "").length;
+      let big = null;
+      for (const c of best.children) if ((c.textContent || "").replace(/\s+/g, "").length > total * 0.8) { big = c; break; }
+      if (big && big !== best) best = big; else break;
+    }
+    return best;
+  }
+
   /* ============================================================
      解析规则：笔趣阁通用 —— 覆盖绝大多数镜像站
      ============================================================ */
@@ -234,7 +259,7 @@
       if (!links.length) links = doc.querySelectorAll("#list a, .listmain a, .zjlist a, #chapterlist a, .catalog a, dd a");
       for (const a of links) pushCh(a.getAttribute("href"), a.textContent);
 
-      // 通用兜底：固定选择器没抓到（够多）时，按 URL 里的书号把"像章节"的链接都收进来，不管容器叫什么
+      // 通用兜底1：按 URL 里的书号把"像章节"的链接都收进来，不管容器叫什么
       if (chapters.length < 5) {
         const bookId = (pageUrl.match(/\/(\d{3,})(?:[\/_.]|$)/) || [])[1];
         if (bookId) {
@@ -248,6 +273,22 @@
           }
         }
       }
+      // 通用兜底2：书号也没用（如字母书号）时，按"章节样式文字"抓同站链接
+      if (chapters.length < 5) {
+        let origin; try { origin = new URL(pageUrl).origin; } catch (e) { origin = ""; }
+        const cand = [];
+        for (const a of doc.querySelectorAll("a[href]")) {
+          const href = a.getAttribute("href"); if (!href || /^(javascript|#)/.test(href)) continue;
+          let abs; try { abs = new URL(href, pageUrl).href; } catch (e) { continue; }
+          if (origin && abs.indexOf(origin) !== 0) continue;                // 同站
+          if (abs.replace(/[#?].*$/, "") === pageUrl.replace(/[#?].*$/, "")) continue;
+          const name = cleanStr(a.textContent);
+          // 文字像章节：第N章 / N、第N / 序章楔子番外
+          if (name && name.length <= 50 && /^(第\s*[0-9零〇一二两三四五六七八九十百千]+\s*[章节回话卷篇]|[0-9]{1,4}[\.、\s　]|序[章幕]?|楔子|引子|番外)/.test(name))
+            cand.push({ href, name });
+        }
+        if (cand.length >= 5) { chapters.length = 0; seenUrl.clear(); for (const c of cand) pushCh(c.href, c.name); }
+      }
 
       return { title, author, intro, status, words, chapters };
     },
@@ -259,9 +300,10 @@
         "#BookText", ".chapter_content", ".read-content", "#htmlContent", "#TextContent", "#chapter_content",
         "#nr1", "#nr", ".nr_nr", "#booktext", ".article-content", ".articlecontent", "#txt", ".txtnav", ".neirong"]) {
         content = doc.querySelector(sel);
-        if (content && content.textContent.trim().length > 50) break;
+        if (content && content.textContent.trim().length > 100) break;
         content = null;
       }
+      if (!content) content = readabilityBlock(doc);   // 选择器没匹配到 → 通用提取兜底
       if (!content) return { text: "" };
 
       // 删广告、脚本、导航

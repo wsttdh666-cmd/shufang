@@ -80,6 +80,9 @@
     }
     if (!r || !r.data) throw new Error("页面没返回内容");
     const html = decode(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)));
+    // 浏览器自己的「网页无法打开」页不是站点内容，别当成正常页面往下解析
+    if (/net::ERR_|id="main-frame-error"|ERR_CONNECTION|ERR_TIMED_OUT|ERR_NAME_NOT_RESOLVED/.test(html))
+      throw new Error("连不上：这个站从你现在的网络打不开");
     return { html, doc: new DOMParser().parseFromString(html, "text/html") };
   }
 
@@ -571,10 +574,10 @@
      书籍详情与章节下载
      ============================================================ */
 
-  async function loadWebBook(source, url, fallbackTitle) {
+  async function loadWebBook(source, url, fallbackTitle, preDoc) {
     const rule = RULES[source.type || "biquge"];
     if (!rule) throw new Error("不支持的源站类型");
-    let { doc } = await fetchSmart(url);
+    let doc = preDoc || (await fetchSmart(url)).doc;
     let book = rule.book(doc, url);
     // 没读到目录时，顺着"章节目录""开始阅读"再进一层
     if (!book.chapters.length) {
@@ -910,12 +913,41 @@
     tick();
     const timer = setInterval(() => { sec++; tick(); }, 1000);
 
+    let grabbedHtml = "", pageUrl = result.url;
     try {
-      webBook = await loadWebBook(result.source, result.url, result.title);
+      if (NATIVE) {
+        // 像浏览器一样：直接把这个结果的网页打开给你看，你点「下载这本书」再读目录
+        clearInterval(timer);
+        setWebMsg("webNotice", "已打开《" + (result.title || "") + "》的网页。看到目录后点右上角「下载这本书」。");
+        const r = await Capacitor.nativePromise("AppTools", "browse", {
+          url: result.url, ua: UA, label: "下载这本书",
+          hint: "这就是搜到的网页。看到章节目录后点右上角「下载这本书」；如果这页是正文或简介，先在页面里点进「目录」再点。"
+        });
+        if (!r || r.cancelled || !r.data) {       // 你没点下载就关了：回到搜索结果
+          $("webInfo").hidden = true;
+          return;
+        }
+        grabbedHtml = decode(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)));
+        pageUrl = r.url || result.url;
+        setWebMsg("webNotice", "正在读目录…");
+        const doc = new DOMParser().parseFromString(grabbedHtml, "text/html");
+        let src = result.source;
+        try { src = Object.assign({}, result.source, { base: new URL(pageUrl).origin, name: new URL(pageUrl).hostname.replace(/^www\./, "") }); } catch (e) { }
+        webBook = await loadWebBook(src, pageUrl, result.title, doc);
+      } else {
+        webBook = await loadWebBook(result.source, result.url, result.title);
+      }
       clearInterval(timer);
       showWebBook();
     } catch (e) {
       clearInterval(timer);
+      // 你眼前那一页都读不出目录：自动把它存下来，开发者可以直接照着这页改
+      if (grabbedHtml && NATIVE) {
+        try {
+          let host = "site"; try { host = new URL(pageUrl).hostname.replace(/^www\./, ""); } catch (e2) { }
+          await Capacitor.nativePromise("AppTools", "save", { name: "调试_" + host + "_" + Date.now() + ".html", mime: "text/html", text: "<!-- " + pageUrl + " -->\n" + grabbedHtml });
+        } catch (e2) { }
+      }
       setWebMsg("webNotice", "这个站没打开：" + ((e && e.message) || e) + " 换搜索结果里别的站试试。", "warn");
       $("webTitle").textContent = result.title || "加载失败";
       $("webAvail").textContent = "";

@@ -261,6 +261,31 @@ public class AppToolsPlugin extends Plugin {
     }
 
     // 某个网站现在存着哪些 Cookie（只给名字，不给内容），页面靠它判断登没登录
+    // 搜书：用看得见的真浏览器打开结果页，你点「下载这本书」后把那一页带回来
+    private static PluginCall pendingBrowse;
+
+    @PluginMethod
+    public void browse(PluginCall call) {
+        if (pendingBrowse != null) { try { pendingBrowse.resolve(new JSObject().put("cancelled", true)); } catch (Exception ignore) {} }
+        call.setKeepAlive(true);
+        pendingBrowse = call;
+        getActivity().startActivity(new Intent(getContext(), LoginActivity.class)
+            .putExtra("url", call.getString("url", ""))
+            .putExtra("ua", call.getString("ua", ""))
+            .putExtra("hint", call.getString("hint", ""))
+            .putExtra("grab", call.getString("label", "下载这本书")));
+    }
+
+    static synchronized void finishBrowse(String data, String url) {
+        PluginCall c = pendingBrowse;
+        if (c == null) return;
+        pendingBrowse = null;
+        JSObject r = new JSObject();
+        if (data == null) r.put("cancelled", true);
+        else r.put("data", data).put("url", url);
+        try { c.resolve(r); c.setKeepAlive(false); } catch (Exception ignore) {}
+    }
+
     @PluginMethod
     public void cookieNames(PluginCall call) {
         String all = CookieManager.getInstance().getCookie(call.getString("url", ""));

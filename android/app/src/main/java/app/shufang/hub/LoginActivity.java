@@ -58,7 +58,17 @@ public class LoginActivity extends Activity {
         bar.addView(button("刷新", v -> web.reload()));
         View gap = new View(this);
         bar.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
-        bar.addView(button("登录好了", v -> finish()));
+        // 抓取模式（搜书用）：右上角按钮变成「下载这本书」，点了把当前页面整页带回 App
+        final String grabLabel = getIntent().getStringExtra("grab");
+        if (grabLabel != null && !grabLabel.isEmpty()) {
+            bar.addView(button("关闭", v -> finish()));
+            Button go = button(grabLabel, v -> grabAndFinish());
+            go.setTextColor(Color.WHITE);
+            go.setBackgroundColor(Color.rgb(88, 101, 242));
+            bar.addView(go);
+        } else {
+            bar.addView(button("登录好了", v -> finish()));
+        }
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tip = new TextView(this);
@@ -112,6 +122,24 @@ public class LoginActivity extends Activity {
         web.loadUrl(url == null || url.isEmpty() ? "https://www.jjwxc.net/" : url);
     }
 
+    private boolean grabbing = false;
+
+    // 把当前页面（就是你眼前看到的这一页）的网址和整页内容交回给 App
+    private void grabAndFinish() {
+        if (grabbing) return;
+        grabbing = true;
+        final String pageUrl = web.getUrl();
+        web.evaluateJavascript(
+            "(function(){try{return btoa(unescape(encodeURIComponent(document.documentElement.outerHTML)))}catch(e){return ''}})()",
+            b64 -> {
+                String data = b64 == null ? "" : b64;
+                if (data.startsWith("\"") && data.endsWith("\"")) data = data.substring(1, data.length() - 1);
+                if (data.equals("null")) data = "";
+                AppToolsPlugin.finishBrowse(data, pageUrl == null ? "" : pageUrl);
+                finish();
+            });
+    }
+
     @Override
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
@@ -128,6 +156,7 @@ public class LoginActivity extends Activity {
     @Override
     protected void onDestroy() {
         CookieManager.getInstance().flush();
+        if (getIntent().getStringExtra("grab") != null) AppToolsPlugin.finishBrowse(null, "");   // 没点下载就关了
         web.destroy();
         super.onDestroy();
     }

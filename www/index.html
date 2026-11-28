@@ -97,10 +97,16 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 #rdText p.empty{color:var(--mute);text-indent:0}
 #rdText .lit{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #rdToast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:14px;padding:8px 14px;border-radius:18px;max-width:80%;text-align:center;pointer-events:none;z-index:3}
-#rdToc{position:absolute;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding-top:var(--top);padding-bottom:var(--bottom)}
-#rdTocList{flex:1;overflow:auto;display:flex;flex-direction:column}
+#rdToc,#rdMarks{position:absolute;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding-top:var(--top);padding-bottom:var(--bottom)}
+#rdTocList,#rdMarksList{flex:1;overflow:auto;display:flex;flex-direction:column}
 #rdTocList button{border:0;border-bottom:1px solid var(--line);border-radius:0;justify-content:flex-start;text-align:left;background:transparent;min-height:46px;font-size:14px;flex:none}
 #rdTocList button.on{color:var(--accent);font-weight:700}
+#rdMarksList .mk{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 10px}
+#rdMarksList .mk .go{flex:1;min-width:0;border:0;background:transparent;text-align:left;justify-content:flex-start;padding:2px 0;min-height:auto}
+#rdMarksList .mk .go .mt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rdMarksList .mk .go .ms{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rdMarksList .mk .del{flex:none;min-height:34px;padding:4px 10px;font-size:13px}
+#rdMarksList .empty{color:var(--mute);font-size:14px;padding:16px 12px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -226,7 +232,11 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <label for="importFile">导入 txt（可以一次选多个）<input type="file" id="importFile" accept=".txt,text/plain" multiple></label>
     <p class="hint" id="shelfMsg">书存在这个 App 里。卸载 App 会一起删掉，重要的书记得“存到手机”。</p>
   </section>
-  <section><h2>我的书<small id="shelfCount"></small></h2><div class="list" id="shelfList"></div></section>
+  <section>
+    <div class="row fill"><input type="search" id="shelfSearch" placeholder="搜书架（书名 / 作者）" autocomplete="off"><button class="small" id="shelfFavOnly" aria-pressed="false">只看收藏</button></div>
+    <h2>我的书<small id="shelfCount"></small></h2>
+    <div class="list" id="shelfList"></div>
+  </section>
 </div>
 
 <!-- ============ 制卡 ============ -->
@@ -325,13 +335,17 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 
 <!-- ============ 阅读器（盖在最上面） ============ -->
 <div id="reader" hidden>
-  <div class="rdbar"><button id="rdClose">返回</button><div id="rdTitle"></div><button id="rdTocBtn">目录</button><button id="rdCopy">复制本章</button></div>
+  <div class="rdbar"><button id="rdClose">返回</button><div id="rdTitle"></div><button id="rdMarkBtn">书签</button><button id="rdTocBtn">目录</button><button id="rdCopy">复制</button></div>
   <div id="rdBody"><div id="rdText"></div></div>
   <div class="rdbar foot"><button id="rdPrev">上一章</button><button id="rdSmaller" aria-label="字小一点">A-</button><div id="rdPos"></div><button id="rdBigger" aria-label="字大一点">A+</button><button id="rdNext">下一章</button></div>
   <div id="rdToast" role="status" hidden></div>
   <div id="rdToc" hidden>
     <div class="rdbar"><div id="rdTocTitle" style="flex:1;font-weight:700;padding-left:6px">目录</div><button id="rdTocClose">关闭</button></div>
     <div id="rdTocList"></div>
+  </div>
+  <div id="rdMarks" hidden>
+    <div class="rdbar"><div style="flex:1;font-weight:700;padding-left:6px">书签</div><button id="rdMarkAdd">＋ 在这里加书签</button><button id="rdMarksClose">关闭</button></div>
+    <div id="rdMarksList"></div>
   </div>
 </div>
 
@@ -630,33 +644,56 @@ async function bookDel(id){ await txRW(t=>{ t.objectStore("meta").delete(id); t.
 const fmtChars = n => n >= 10000 ? (n/10000).toFixed(1)+" 万字" : n+" 字";
 let BOOKS = [];
 
-async function loadBooks(){
-  try { BOOKS = await bookList(); } catch(e){ $("shelfMsg").textContent = "书架打不开："+(e.message||e); return; }
-  $("shelfCount").textContent = BOOKS.length+" 本"; const box=$("shelfList"); box.textContent="";
-  if (!BOOKS.length) box.append(el("p","hint","书架还是空的。在上面导入 txt，或者先去搜书。"));
-  for (const b of BOOKS){
+async function bookSetMeta(id, patch){
+  const d=await db();
+  const m=await reqP(d.transaction("meta").objectStore("meta").get(id));
+  if(!m) return;
+  Object.assign(m, patch);
+  await new Promise((res,rej)=>{ const t=d.transaction("meta","readwrite"); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); t.objectStore("meta").put(m); });
+}
+let shelfQuery="", shelfFav=false;
+function renderShelf(){
+  const box=$("shelfList"); box.textContent="";
+  const q=shelfQuery.trim().toLowerCase();
+  const list=BOOKS.filter(b=> (!shelfFav || b.fav) && (!q || (b.name||"").toLowerCase().includes(q) || (b.author||"").toLowerCase().includes(q)))
+    .sort((a,b)=> (b.fav?1:0)-(a.fav?1:0) || b.mtime-a.mtime);
+  $("shelfCount").textContent = (q||shelfFav) ? list.length+" / "+BOOKS.length+" 本" : BOOKS.length+" 本";
+  if (!BOOKS.length){ box.append(el("p","hint","书架还是空的。在上面导入 txt，或者先去搜书。")); return; }
+  if (!list.length){ box.append(el("p","hint", shelfFav?"还没有收藏的书。点书右边的 ☆ 收藏。":"没搜到匹配的书。")); return; }
+  for (const b of list){
     const d=el("div","item"), t=el("div","t");
+    if (b.fav) t.append(el("span","tag","★"));
     if (b.platform) t.append(el("span","tag",b.platform));
     if (b.kind==="catalog") t.append(el("span","tag","只有目录"));
     t.append(document.createTextNode(b.name)); d.append(t);
     const sub = b.kind==="catalog" ? [b.author && "作者："+b.author, b.chapters && b.chapters+" 章", "加入于 "+new Date(b.mtime).toLocaleDateString()] : [fmtChars(b.chars), new Date(b.mtime).toLocaleDateString()];
     d.append(el("div","s",sub.filter(Boolean).join(" · ")));
-    const row=el("div","row"), mk=el("button","small primary","做角色卡"), sv=el("button","small","存到手机"), sh=el("button","small","发送"), del=el("button","small","删除");
+    const row=el("div","row");
+    const fav=el("button","small"+(b.fav?" primary":""), b.fav?"★":"☆");
+    fav.title="收藏"; fav.onclick=async()=>{ b.fav=!b.fav; try{ await bookSetMeta(b.id,{fav:b.fav}); }catch(e){} renderShelf(); };
+    row.append(fav);
+    const mk=el("button","small","做角色卡"), sv=el("button","small","存到手机"), sh=el("button","small","发送"), del=el("button","small","删除");
     if (b.url){ const go=el("button","small"+(b.kind==="catalog"?" primary":""),"打开导书"); go.onclick=()=>{ show("export"); $("bkInput").value=b.url; $("bkRecognize").click(); }; row.append(go); }
     if (b.kind==="catalog") mk.hidden = true;
-    else { const rd=el("button","small primary","阅读"); rd.onclick=()=>openReader(b); row.append(rd); mk.className="small"; }
+    else { const rd=el("button","small primary","阅读"); rd.onclick=()=>openReader(b); row.append(rd); }
     mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name; cardInfo(); };
     const out = act => async () => { try{ const m = await fileOut(act, safe(b.name)+".txt", await bookText(b.id)); if (m) $("shelfMsg").textContent = m; }catch(e){ $("shelfMsg").textContent = "没成功："+(e.message||e); } };
     sv.onclick = out("save"); sh.onclick = out("share");
     del.onclick = async () => { if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="再点一次确认删除"; return; } await bookDel(b.id); loadBooks(); };
     row.append(mk, sv, sh, del); d.append(row); box.append(d);
   }
+}
+async function loadBooks(){
+  try { BOOKS = await bookList(); } catch(e){ $("shelfMsg").textContent = "书架打不开："+(e.message||e); return; }
+  renderShelf();
   const sel=$("cardBook"), cur=sel.value; sel.textContent="";
   if (!BOOKS.length){ const o=el("option",null,"书架是空的，先去导入"); o.value=""; sel.append(o); }
   for (const b of BOOKS){ const o=el("option",null,b.name); o.value=b.id; sel.append(o); }
   if (cur && BOOKS.some(b=>b.id===cur)) sel.value=cur; else if (BOOKS.length) $("cardName").value = BOOKS[0].name;
   cardInfo();
 }
+$("shelfSearch").oninput = e => { shelfQuery = e.target.value; renderShelf(); };
+$("shelfFavOnly").onclick = () => { shelfFav = !shelfFav; $("shelfFavOnly").setAttribute("aria-pressed", shelfFav); $("shelfFavOnly").className = "small"+(shelfFav?" primary":""); renderShelf(); };
 $("importFile").onchange = async ev => {
   const files=[...ev.target.files]; let ok=0;
   for (const f of files){ $("shelfMsg").textContent="正在导入 "+f.name+"…";

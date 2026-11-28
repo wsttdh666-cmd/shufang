@@ -111,6 +111,7 @@
     try { at = JSON.parse(localStorage.getItem("sf:read:" + b.id) || "null"); } catch(e){}
     if (at && at.ch >= 0 && at.ch < cur.chapters.length) cur.ch = at.ch;
     $("rdToc").hidden = true;
+    $("rdMarks").hidden = true;
     $("reader").hidden = false;
     document.body.style.overflow = "hidden";
     try { history.pushState({reader: 1}, ""); } catch(e){}
@@ -127,6 +128,7 @@
   window.addEventListener("popstate", () => {
     if (!cur) return;
     if (!$("rdToc").hidden){ $("rdToc").hidden = true; try { history.pushState({reader: 1}, ""); } catch(e){} return; }
+    if (!$("rdMarks").hidden){ $("rdMarks").hidden = true; try { history.pushState({reader: 1}, ""); } catch(e){} return; }
     close(true);
   });
   window.addEventListener("resize", () => { if (cur) layout(); });
@@ -146,10 +148,47 @@
     if (here) here.scrollIntoView({block: "center"});
   }
 
+  /* ---------- 书签 ---------- */
+  function marksGet(){ try { return JSON.parse(localStorage.getItem("sf:marks:" + cur.id) || "[]"); } catch(e){ return []; } }
+  function marksSave(a){ try { localStorage.setItem("sf:marks:" + cur.id, JSON.stringify(a)); } catch(e){} }
+  function curSnippet(){
+    const c = cur.chapters[cur.ch], lines = c.lines || [];
+    if (!lines.length) return c.title || "";
+    const idx = Math.min(lines.length - 1, Math.floor((cur.pages > 1 ? cur.page / cur.pages : 0) * lines.length));
+    return (lines[idx] || lines[0] || "").trim().slice(0, 30);
+  }
+  function addMark(){
+    if (!cur) return;
+    const c = cur.chapters[cur.ch];
+    const arr = marksGet();
+    arr.unshift({ ch: cur.ch, page: cur.page, title: c.title, snippet: curSnippet(), t: Date.now() });
+    marksSave(arr.slice(0, 100));
+    toast("已加书签");
+    if (!$("rdMarks").hidden) openMarks();
+  }
+  function openMarks(){
+    const box = $("rdMarksList"); box.textContent = "";
+    const arr = marksGet();
+    if (!arr.length) box.append(el("div", "empty", "还没有书签。读到想记住的地方，点上面「＋ 在这里加书签」。"));
+    arr.forEach((m, i) => {
+      const row = el("div", "mk"), go = el("button", "go");
+      go.append(el("div", "mt", m.title || "（无题）"));
+      go.append(el("div", "ms", "第 " + ((m.page || 0) + 1) + " 页 · " + (m.snippet || "") + " · " + new Date(m.t).toLocaleDateString()));
+      go.onclick = () => { $("rdMarks").hidden = true; if (m.ch >= 0 && m.ch < cur.chapters.length) goChapter(m.ch, m.page || 0); };
+      const del = el("button", "small del", "删");
+      del.onclick = () => { const a = marksGet(); a.splice(i, 1); marksSave(a); openMarks(); };
+      row.append(go, del); box.append(row);
+    });
+    $("rdMarks").hidden = false;
+  }
+
   /* ---------- 按钮 ---------- */
   $("rdClose").onclick = () => close(false);
   $("rdTocBtn").onclick = openToc;
   $("rdTocClose").onclick = () => { $("rdToc").hidden = true; };
+  $("rdMarkBtn").onclick = openMarks;
+  $("rdMarkAdd").onclick = addMark;
+  $("rdMarksClose").onclick = () => { $("rdMarks").hidden = true; };
   $("rdPrev").onclick = () => goChapter(cur.ch - 1, 0);
   $("rdNext").onclick = () => goChapter(cur.ch + 1, 0);
   $("rdCopy").onclick = () => {

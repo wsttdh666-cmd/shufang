@@ -149,7 +149,7 @@
       if (!all.trim()) throw new Error("下载到的内容是空的");
 
       btn.textContent = "入书架…";
-      await bookAdd(cleanName(it.note), all, undefined, { platform: prov.name });
+      await bookAddNamed(it.note, all, undefined, { platform: prov.name });   // 自动认书名、作者
       btn.textContent = "✓ 已入书架";
       try { await loadBooks(); } catch (e) { }
     } catch (e) {

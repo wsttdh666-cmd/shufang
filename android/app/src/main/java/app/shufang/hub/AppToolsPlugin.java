@@ -261,6 +261,46 @@ public class AppToolsPlugin extends Plugin {
     }
 
     // 某个网站现在存着哪些 Cookie（只给名字，不给内容），页面靠它判断登没登录
+    // 别的应用分享过来的 txt：MainActivity 抄好文件后放进这里，页面用 takeShared 取走
+    private static final java.util.List<JSObject> shared = new java.util.ArrayList<>();
+
+    static void addShared(JSObject o) { synchronized (shared) { shared.add(o); } }
+
+    @PluginMethod
+    public void takeShared(PluginCall call) {
+        JSArray arr = new JSArray();
+        synchronized (shared) { for (JSObject o : shared) arr.put(o); shared.clear(); }
+        call.resolve(new JSObject().put("items", arr));
+    }
+
+    // 读出抄好的那份文件（只认 App 自己临时目录里的），读完就删
+    @PluginMethod
+    public void readShared(PluginCall call) {
+        final String path = call.getString("path", "");
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "shared").getCanonicalFile();
+                File f = new File(path).getCanonicalFile();
+                if (!f.getPath().startsWith(dir.getPath() + File.separator)) { call.reject("不是分享进来的文件"); return; }
+                if (f.length() > 30L * 1024 * 1024) { f.delete(); call.reject("文件太大了（超过 30MB）"); return; }
+                // 按文件大小一次读准，不多占内存
+                byte[] data = new byte[(int) f.length()];
+                try (InputStream in = new FileInputStream(f)) {
+                    int off = 0, n;
+                    while (off < data.length && (n = in.read(data, off, data.length - off)) > 0) off += n;
+                }
+                String b64 = Base64.encodeToString(data, Base64.NO_WRAP);
+                data = null;
+                call.resolve(new JSObject().put("data", b64));
+                f.delete();
+            } catch (OutOfMemoryError oom) {
+                call.reject("文件太大，手机内存不够，没收下");
+            } catch (Throwable t) {
+                call.reject(String.valueOf(t.getMessage()));
+            }
+        }).start();
+    }
+
     // 搜书：用看得见的真浏览器打开结果页，你点「下载这本书」后把那一页带回来
     private static PluginCall pendingBrowse;
 

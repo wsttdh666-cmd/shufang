@@ -974,18 +974,16 @@
 
   // 按章节去重合并进书架：同一本书（srcKey 相同）只占一条，章节按序号排，重复章只留先有的。
   async function bookMergeChapters(srcKey, title, extra, chapters){
-    let existing = null;
-    try { existing = (await bookList()).find(b => b.srckey === srcKey); } catch(e){}
-    const id = existing ? existing.id : ("src-" + String(srcKey).replace(/[^0-9a-zA-Z]+/g, "_"));
-    const map = (existing && await bookChapGet(id)) || {};
-    let added = 0;
-    for (const c of chapters){ if (c && c.key && !(c.key in map)){ map[c.key] = {num: c.num, block: c.block}; added++; } }
-    const arr = Object.values(map).sort((a, b) => a.num - b.num);
-    const text = arr.map(x => x.block).join("\n\n\n") + "\n";
-    const name = title + "（" + arr.length + " 章）";
-    await bookAdd(name, text, id, Object.assign({srckey: srcKey}, extra));
-    await bookChapPut(id, map);
-    return {id, name, added, total: arr.length};
+    // 交给书架统一的合并：书名、作者对得上的（不管原来是从哪来的）并成一本，重复的章节弹出来让你挑
+    const list = chapters.filter(c => c && c.key).map((c, i) => {
+      const block = String(c.block || ""), cut = block.indexOf("\n");
+      // block 第一行是章节名，后面才是正文
+      const body = cut >= 0 && block.slice(0, cut).trim() === String(c.key).trim() ? block.slice(cut + 1).replace(/^\n+/, "") : block;
+      return { name: c.key, text: body, ord: c.num < 1000000 ? c.num : i + 1 };
+    });
+    const r = await shelfMerge({ title, author: extra && extra.author, src: (extra && extra.platform) || "导书", url: extra && extra.url,
+      chapters: list, extra: Object.assign({ srckey: srcKey }, extra) });
+    return { id: r.id, name: r.name, added: r.added, total: r.total };
   }
 
   function composeText(r){

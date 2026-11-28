@@ -1,5 +1,5 @@
 /* 阅读器：书架里点“阅读”打开。左右翻页（点两侧或左右滑），目录跳章，
-   复制整章，长按某一段复制那一段。读到哪一章哪一页会记住。 */
+   复制整章；长按正文是系统自带的选字复制。读到哪一章哪一页会记住。 */
 (() => {
   "use strict";
   const GAP = 36;                       // 两页之间的间隔，等于左右留白之和
@@ -22,10 +22,11 @@
     const chapters = [];
     if (marks.length >= 2){
       const pre = lines.slice(0, marks[0]).filter(l => l.trim());
-      if (pre.length) chapters.push({title: "开头", lines: pre});
+      if (pre.length) chapters.push({title: "开头", lines: pre, from: 0, to: marks[0]});
       marks.forEach((at, k) => {
-        const body = lines.slice(at + 1, k + 1 < marks.length ? marks[k + 1] : lines.length).filter(l => l.trim());
-        chapters.push({title: lines[at].trim(), lines: body});
+        const end = k + 1 < marks.length ? marks[k + 1] : lines.length;
+        const body = lines.slice(at + 1, end).filter(l => l.trim());
+        chapters.push({title: lines[at].trim(), lines: body, from: at, to: end});   // from/to：这章在整本里的行号范围，删章节时用
       });
     } else {
       // 认不出章节：按大约 3000 字一段来分
@@ -127,6 +128,7 @@
   // 手机的返回键：目录开着就先关目录，否则退出阅读
   window.addEventListener("popstate", () => {
     if (!cur) return;
+    if (!$("rdToc").hidden && (tocSel || !$("rdTocAsk").hidden)){ $("rdTocAsk").hidden = true; tocSel = null; tocPaint(); try { history.pushState({reader: 1}, ""); } catch(e){} return; }
     if (!$("rdToc").hidden){ $("rdToc").hidden = true; try { history.pushState({reader: 1}, ""); } catch(e){} return; }
     if (!$("rdMarks").hidden){ $("rdMarks").hidden = true; try { history.pushState({reader: 1}, ""); } catch(e){} return; }
     close(true);
@@ -134,19 +136,81 @@
   window.addEventListener("resize", () => { if (cur) layout(); });
 
   /* ---------- 目录 ---------- */
+  let tocSel = null;                    // 多选模式下选中的章节下标（Set）；不在多选模式时是 null
+  function tocBar(){
+    const on = !!tocSel;
+    $("rdTocAll").hidden = $("rdTocDel").hidden = $("rdTocCancel").hidden = !on;
+    $("rdTocClose").hidden = on;
+    $("rdTocTitle").textContent = on ? "已选 " + tocSel.size + " 章" : "目录";
+    $("rdTocHint").hidden = on;
+    $("rdTocDel").disabled = on && !tocSel.size;
+    if (on) $("rdTocAll").textContent = tocSel.size === cur.chapters.length ? "全不选" : "全选";
+  }
+  function tocPaint(){
+    [...$("rdTocList").children].forEach((b, i) => {
+      const c = cur.chapters[i];
+      b.textContent = (tocSel ? (tocSel.has(i) ? "☑ " : "☐ ") : "") + c.title;
+      b.classList.toggle("sel", !!(tocSel && tocSel.has(i)));
+    });
+    tocBar();
+  }
   function openToc(){
     const box = $("rdTocList"); box.textContent = "";
+    tocSel = null; $("rdTocAsk").hidden = true;
     const frag = document.createDocumentFragment(); let here = null;
     cur.chapters.forEach((c, i) => {
       const b = el("button", i === cur.ch ? "on" : "", c.title);
-      b.onclick = () => { $("rdToc").hidden = true; goChapter(i, 0); };
+      let timer = 0, longed = false, y0 = 0;
+      // 长按进入多选；多选时点一下是勾选/取消，不跳转
+      b.addEventListener("touchstart", e => { longed = false; y0 = e.touches[0].clientY; clearTimeout(timer);
+        timer = setTimeout(() => { longed = true; if (!tocSel) tocSel = new Set(); tocSel.add(i); tocPaint(); }, 500); }, {passive: true});
+      b.addEventListener("touchmove", e => { if (Math.abs(e.touches[0].clientY - y0) > 10) clearTimeout(timer); }, {passive: true});
+      b.addEventListener("touchend", () => clearTimeout(timer));
+      b.addEventListener("touchcancel", () => clearTimeout(timer));
+      b.addEventListener("contextmenu", e => { e.preventDefault(); if (!longed){ longed = true; if (!tocSel) tocSel = new Set(); tocSel.add(i); tocPaint(); } });
+      b.onclick = () => {
+        if (longed){ longed = false; return; }
+        if (tocSel){ if (tocSel.has(i)) tocSel.delete(i); else tocSel.add(i); tocPaint(); return; }
+        $("rdToc").hidden = true; goChapter(i, 0);
+      };
       if (i === cur.ch) here = b;
       frag.append(b);
     });
     box.append(frag);
+    tocBar();
     $("rdToc").hidden = false;
     if (here) here.scrollIntoView({block: "center"});
   }
+  $("rdTocCancel").onclick = () => { tocSel = null; tocPaint(); };
+  $("rdTocAll").onclick = () => { if (!tocSel) return;
+    if (tocSel.size === cur.chapters.length) tocSel.clear(); else cur.chapters.forEach((c, i) => tocSel.add(i)); tocPaint(); };
+  $("rdTocDel").onclick = () => {
+    if (!tocSel || !tocSel.size) return;
+    if (tocSel.size >= cur.chapters.length){ toast("不能把所有章节都删了，要删整本请到书架上删"); return; }
+    const idx = [...tocSel].sort((a, b) => a - b), names = idx.slice(0, 3).map(i => "「" + cur.chapters[i].title + "」").join("、");
+    $("rdTocAskMsg").textContent = "确定从这本书里删掉 " + names + (idx.length > 3 ? " 等 " : " 这 ") + idx.length + " 章吗？删了找不回来。";
+    $("rdTocAsk").hidden = false;
+  };
+  $("rdTocAskNo").onclick = () => { $("rdTocAsk").hidden = true; };
+  $("rdTocAskYes").onclick = async () => {
+    if (!tocSel || !tocSel.size) return;
+    const idx = [...tocSel].sort((a, b) => a - b);
+    const picks = idx.map(i => { const c = cur.chapters[i];
+      return {title: c.title, occ: cur.chapters.slice(0, i).filter(x => x.title === c.title).length, from: c.from, to: c.to}; });
+    if (picks.some(p => p.from == null)){ $("rdTocAsk").hidden = true; toast("这本书没分出章节，删不了单章"); return; }
+    $("rdTocAskYes").disabled = true;
+    try {
+      const text = await shelfDeleteChapters(cur.id, picks);
+      const before = idx.filter(i => i < cur.ch).length, goneHere = tocSel.has(cur.ch);
+      cur.chapters = split(text);
+      cur.ch = Math.max(0, Math.min(cur.chapters.length - 1, cur.ch - before));
+      tocSel = null; $("rdTocAsk").hidden = true;
+      render(goneHere ? 0 : cur.page); openToc();
+      toast("已删除 " + idx.length + " 章");
+      try { loadBooks(); } catch(e){}
+    } catch(e){ $("rdTocAsk").hidden = true; toast("没删成：" + ((e && e.message) || e)); }
+    $("rdTocAskYes").disabled = false;
+  };
 
   /* ---------- 书签 ---------- */
   function marksGet(){ try { return JSON.parse(localStorage.getItem("sf:marks:" + cur.id) || "[]"); } catch(e){ return []; } }
@@ -205,36 +269,22 @@
   $("rdSmaller").onclick = () => setFont(-1);
   $("rdBigger").onclick = () => setFont(1);
 
-  /* ---------- 翻页手势、长按复制一段 ---------- */
+  /* ---------- 翻页手势。长按是系统自带的选字（拖两头的小圆点选范围，再点复制），不再长按就复制整段 ---------- */
   const body = $("rdBody");
-  let sx = 0, sy = 0, moved = false, pressTimer = 0, swallow = false, lit = null;
-  function unlit(){ if (lit){ lit.classList.remove("lit"); lit = null; } }
+  let sx = 0, sy = 0, swallow = false, hadSel = false;
+  const selecting = () => { try { const s = window.getSelection(); return !!(s && !s.isCollapsed && String(s).length); } catch(e){ return false; } };
   body.addEventListener("touchstart", e => {
-    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; moved = false; swallow = false;
-    const p = e.target.closest ? e.target.closest("#rdText p, #rdText h3") : null;
-    clearTimeout(pressTimer);
-    if (p && !p.classList.contains("empty")) pressTimer = setTimeout(() => {
-      if (moved) return;
-      swallow = true; lit = p; p.classList.add("lit");
-      copy(p.textContent, "已复制这一段");
-      setTimeout(unlit, 900);
-    }, 550);
-  }, {passive: true});
-  body.addEventListener("touchmove", e => {
-    const t = e.touches[0];
-    if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10){ moved = true; clearTimeout(pressTimer); }
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; swallow = false; hadSel = selecting();
   }, {passive: true});
   body.addEventListener("touchend", e => {
-    clearTimeout(pressTimer);
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    if (swallow) return;
+    if (hadSel || selecting()){ swallow = true; return; }       // 正在选字：这次不翻页
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5){ swallow = true; turn(dx < 0 ? 1 : -1); }
   });
-  body.addEventListener("touchcancel", () => { clearTimeout(pressTimer); });
-  body.addEventListener("contextmenu", e => e.preventDefault());   // 不弹系统的长按菜单
   // 点左边三分之一上一页，点右边三分之一下一页
   body.addEventListener("click", e => {
     if (swallow){ swallow = false; return; }
+    if (selecting()) return;
     const r = body.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
     if (x < 0.34) turn(-1); else if (x > 0.66) turn(1);
   });

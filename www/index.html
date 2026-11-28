@@ -56,6 +56,18 @@ pre.log{font-size:12px;line-height:1.5;color:var(--mute);max-height:150px;overfl
 .pick.on{border-color:var(--accent)}
 .pick label{display:flex;flex-direction:row;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--ink);margin:0}
 .pick input[type=radio]{width:20px;height:20px;flex:0 0 auto;min-height:0}
+#mgPick{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding-top:var(--top);padding-bottom:var(--bottom)}
+#mgPick .mgbar{flex:none;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+#mgPick .mgtitle{font-size:13px;color:var(--mute)}
+#mgPick .mgpos{font-size:13px;color:var(--accent);font-weight:700}
+#mgPick .mgname{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+#mgPick .mgbody{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:8px 12px}
+#mgPick .mgpane{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);border-radius:10px;padding:8px}
+#mgPick .mgpane.on{border-color:var(--accent)}
+#mgPick .mgpane label{display:flex;flex-direction:row;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--ink);margin:0}
+#mgPick .mgpane input[type=radio]{width:22px;height:22px;flex:0 0 auto;min-height:0}
+#mgPick .mgpane .pv{flex:1;min-height:0;max-height:none}
+#mgPick .mgfoot{flex:none;padding:8px 12px;background:var(--surface);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 select.small{min-height:36px;font-size:13px;padding:0 6px;max-width:9em;width:auto}
 .item{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:6px}
 .item:first-child{border-top:0;padding-top:0}
@@ -102,7 +114,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 #reader .rdbar button{min-height:40px;padding:6px 11px;font-size:14px;flex:none}
 #rdTitle{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 #rdPos{flex:1;min-width:0;font-size:12px;color:var(--mute);text-align:center}
-#rdBody{flex:1;min-height:0;overflow:hidden;padding:14px 18px;position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
+#rdBody{flex:1;min-height:0;overflow:hidden;padding:14px 18px;position:relative;-webkit-user-select:text;user-select:text;touch-action:pan-y}
 #rdText{height:100%;column-fill:auto;line-height:1.85;will-change:transform}
 #rdText h3{font-size:1.15em;margin:0 0 .8em;font-weight:700}
 #rdText p{margin:0 0 .55em;text-indent:2em;overflow-wrap:anywhere;border-radius:4px}
@@ -113,6 +125,15 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 #rdTocList,#rdMarksList{flex:1;overflow:auto;display:flex;flex-direction:column}
 #rdTocList button{border:0;border-bottom:1px solid var(--line);border-radius:0;justify-content:flex-start;text-align:left;background:transparent;min-height:46px;font-size:14px;flex:none}
 #rdTocList button.on{color:var(--accent);font-weight:700}
+#rdTocList button.sel{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+#rdTocList{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#rdTocAsk{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+#rdTocAsk>div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;max-width:340px;width:100%}
+.ckrow{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line)}
+.chlist.pick .ckrow .ck{border-bottom:0}
+.ckrow>label{flex:1;min-width:0}
+.ckrow>button{flex:0 0 auto;min-height:32px;padding:0 10px;font-size:13px;margin-right:6px}
+.chlist .pv{margin:2px 8px 8px}
 #rdMarksList .mk{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 10px}
 #rdMarksList .mk .go{flex:1;min-width:0;border:0;background:transparent;text-align:left;justify-content:flex-start;padding:2px 0;min-height:auto}
 #rdMarksList .mk .go .mt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -180,7 +201,6 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="note" id="webRunMsg" hidden></p>
     <div class="row fill"><button id="webPause">暂停</button><button class="primary" id="webResume" hidden>继续</button><button id="webRunBack" hidden>返回选章节</button></div>
     <div class="chlist" id="webRunList"></div>
-    <div id="webConflict" hidden></div>
     <div id="webDone" hidden>
       <div class="row fill"><button class="primary" id="webSaveTxt">保存 TXT 到手机</button><button id="webMakeCard">拿去做角色卡</button><button id="webToShelf">去书架</button></div>
     </div>
@@ -364,8 +384,10 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   <div class="rdbar foot"><button id="rdPrev">上一章</button><button id="rdSmaller" aria-label="字小一点">A-</button><div id="rdPos"></div><button id="rdBigger" aria-label="字大一点">A+</button><button id="rdNext">下一章</button></div>
   <div id="rdToast" role="status" hidden></div>
   <div id="rdToc" hidden>
-    <div class="rdbar"><div id="rdTocTitle" style="flex:1;font-weight:700;padding-left:6px">目录</div><button id="rdTocClose">关闭</button></div>
+    <div class="rdbar"><div id="rdTocTitle" style="flex:1;font-weight:700;padding-left:6px">目录</div><button id="rdTocAll" hidden>全选</button><button id="rdTocDel" hidden>删除</button><button id="rdTocCancel" hidden>取消</button><button id="rdTocClose">关闭</button></div>
+    <p class="hint" id="rdTocHint" style="padding:6px 14px">点一章跳过去；长按一章可以多选、删除章节。</p>
     <div id="rdTocList"></div>
+    <div id="rdTocAsk" hidden><div><div id="rdTocAskMsg" style="font-size:15px;line-height:1.6"></div><div class="row fill"><button id="rdTocAskNo">不删了</button><button class="primary" id="rdTocAskYes">确定删除</button></div></div></div>
   </div>
   <div id="rdMarks" hidden>
     <div class="rdbar"><div style="flex:1;font-weight:700;padding-left:6px">书签</div><button id="rdMarkAdd">＋ 在这里加书签</button><button id="rdMarksClose">关闭</button></div>
@@ -691,9 +713,18 @@ function parseBookName(raw, text){
   author = author.replace(/[（(]\s*\d+\s*[)）]/g,"").trim();
   return { name: name || cut(s) || s || "未命名", author };
 }
+const mergeNote = r => "《"+r.name+"》书架上已经有了，已并进去：新增 "+r.added+" 章"+(r.conflicts ? "，重复的 "+r.conflicts+" 章里 "+r.usedNew+" 章换成了新的" : "")+"，现在共 "+r.total+" 章。";
 // 加进书架时顺手认一下书名和作者
 async function bookAddNamed(rawName, text, id, extra){
   const p = parseBookName(rawName, text);
+  bookAddNamed.merged = null;
+  // 书架上已经有这本书（书名、作者对得上）：切成章节并进去，重复的章弹出来让你挑；没有就照原样存一本
+  if (!id && window.shelfMergeTxt){
+    try { const r = await shelfMergeTxt(p.name, p.author, text,
+        // 来源名带上文件名：两份不同的 TXT 不会被当成「同一来源重下」而悄悄互相覆盖
+        ((extra && extra.platform) || "TXT") + "·" + String(rawName||"").replace(/\.(txt|text)$/i,"").slice(0,18), extra); if (r){ bookAddNamed.merged = r; return r.id; } }
+    catch(e){}
+  }
   return bookAdd(p.name, text, id, Object.assign(p.author ? {author:p.author} : {}, extra||{}));
 }
 const fmtChars = n => n >= 10000 ? (n/10000).toFixed(1)+" 万字" : n+" 字";
@@ -882,7 +913,7 @@ async function takeShared(){
       // 分享过来的是一个网址：交给搜书页的「粘贴网址直接下载」
       if (!it.path && /^https?:\/\/\S+$/.test(text.trim()) && $("webUrl")){ show("search"); $("webUrl").value=text.trim(); if ($("webUrlBox")) $("webUrlBox").open=true; $("searchMsg").textContent="收到一个网址，点下面的按钮打开它。"; continue; }
       const name = nm || (text.trim().split("\n")[0]||"").trim().slice(0,30) || "分享的文本";
-      await bookAddNamed(name, text); ok++;
+      await bookAddNamed(name, text); ok++; if (bookAddNamed.merged) lastErr = mergeNote(bookAddNamed.merged);
     }catch(e){ lastErr=(it.name||"文件")+" 没收下："+(e.message||e); }
   }
   await loadBooks();
@@ -891,11 +922,11 @@ async function takeShared(){
 window.addEventListener("sfShared", takeShared);
 $("shelfFavOnly").onclick = () => { shelfFav = !shelfFav; $("shelfFavOnly").setAttribute("aria-pressed", shelfFav); $("shelfFavOnly").className = "small"+(shelfFav?" primary":""); renderShelf(); };
 $("importFile").onchange = async ev => {
-  const files=[...ev.target.files]; let ok=0;
+  const files=[...ev.target.files]; let ok=0, mergedMsg="";
   for (const f of files){ $("shelfMsg").textContent="正在导入 "+f.name+"…";
-    try{ const text = decode(await f.arrayBuffer()); if (!text.trim()) throw new Error("文件是空的"); await bookAddNamed(f.name, text); ok++; }
+    try{ const text = decode(await f.arrayBuffer()); if (!text.trim()) throw new Error("文件是空的"); await bookAddNamed(f.name, text); ok++; if (bookAddNamed.merged) mergedMsg = mergeNote(bookAddNamed.merged); }
     catch(e){ $("shelfMsg").textContent = f.name+" 导入失败："+(e.message||e); } }
-  if (ok) $("shelfMsg").textContent = "导入了 "+ok+" 本。"; ev.target.value=""; loadBooks();
+  if (ok) $("shelfMsg").textContent = "导入了 "+ok+" 本。"+mergedMsg; ev.target.value=""; loadBooks();
 };
 $("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").value); if (b) $("cardName").value=b.name; cardInfo(); };
 function cardInfo(){
@@ -1153,6 +1184,7 @@ if (NATIVE) setTimeout(takeShared, 500);   // 是被「分享 / 打开方式」�
 </script>
 <script src="jj-candidates.js"></script>
 <script src="jjfont.js"></script>
+<script src="shelf-merge.js"></script>
 <script src="link-import.js"></script>
 <script src="reader.js"></script>
 <script src="web-search.js"></script>

@@ -1285,4 +1285,22 @@
 
   renderSources();
 
+  /* ---------- 调试：抓网页源码存到下载（给开发者对着真实 HTML 调解析） ---------- */
+  if ($("dbgGrab")) $("dbgGrab").onclick = async () => {
+    let url = ($("dbgUrl").value || "").trim();
+    if (!url) { $("dbgMsg").textContent = "先粘网址"; return; }
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    if (!NATIVE) { $("dbgMsg").textContent = "只能在 App 里用"; return; }
+    $("dbgMsg").textContent = "抓取中…（用浏览器内核，可能十几秒）";
+    try {
+      let html = "";
+      try { const r = await fetchRendered(url, DESKTOP_UA, 25000); html = r.html; }
+      catch (e) { const r = await fetchPage(url, 15000, DESKTOP_UA); html = r.html; }
+      let host = "site"; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { }
+      const name = "调试_" + host + "_" + Date.now() + ".html";
+      const res = await Capacitor.nativePromise("AppTools", "save", { name, mime: "text/html", text: html });
+      $("dbgMsg").textContent = "已存到" + ((res && res.where) || "下载/书房") + "：" + name + "（" + html.length + " 字）";
+    } catch (e) { $("dbgMsg").textContent = "失败：" + ((e && e.message) || e); }
+  };
+
 })();

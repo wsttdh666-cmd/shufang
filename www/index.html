@@ -326,6 +326,11 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <div class="row fill"><button class="primary" id="srcSave">保存</button><button id="srcCancel">取消</button></div>
   </section>
   <section>
+    <h2>抓取网页源码<small>打不开的站，抓下来发给开发者</small></h2>
+    <label for="dbgUrl">网址<input type="text" id="dbgUrl" placeholder="把打不开的那个站的网址粘进来" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="row"><button class="small" id="dbgGrab">抓源码存到下载</button><span class="hint" id="dbgMsg"></span></div>
+  </section>
+  <section>
     <h2>版本<small id="ver"></small></h2>
     <div class="row fill"><button id="checkBtn">检查更新</button><button class="primary" id="updBtn" hidden>下载并安装新版本</button></div>
     <p class="hint" id="updMsg"></p>

@@ -133,7 +133,11 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 .chlist.pick .ckrow .ck{border-bottom:0}
 .ckrow>label{flex:1;min-width:0}
 .ckrow>button{flex:0 0 auto;min-height:32px;padding:0 10px;font-size:13px;margin-right:6px}
-.chlist .pv{margin:2px 8px 8px}
+.chlist .pv{margin:2px 8px 10px;flex:none;height:46vh;max-height:none;font-size:14px;line-height:1.75}
+.chlist.pick:has(.pv:not([hidden])){max-height:82vh}
+.catpick{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.catpick button{min-height:32px;padding:0 12px;border-radius:16px;font-size:13px}
+.catpick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
 #rdMarksList .mk{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 10px}
 #rdMarksList .mk .go{flex:1;min-width:0;border:0;background:transparent;text-align:left;justify-content:flex-start;padding:2px 0;min-height:auto}
 #rdMarksList .mk .go .mt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -684,7 +688,7 @@ async function bookList(){ const d=await db(); return (await reqP(d.transaction(
 async function bookAdd(name, text, id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), extra={}){
   // 同一本书再次存入（补章节、合并）时，保住你在书架上设的收藏和分类
   await txRW(t=>{ const ms=t.objectStore("meta"); const g=ms.get(id);
-    g.onsuccess=()=>{ const old=g.result||{}; const keep={}; if (old.fav) keep.fav=old.fav; if (old.cat) keep.cat=old.cat;
+    g.onsuccess=()=>{ const old=g.result||{}; const keep={}; if (old.fav) keep.fav=old.fav; if (old.cat) keep.cat=old.cat; if (old.cats) keep.cats=old.cats;
       ms.put(Object.assign(keep, {id, name, chars:text.length, mtime:Date.now()}, extra)); };
     t.objectStore("text").put(text, id); }); return id; }
 async function bookText(id){ const d=await db(); return reqP(d.transaction("text").objectStore("text").get(id)); }
@@ -746,7 +750,10 @@ let CATS = lsArr("sf:cats").filter(c=>c&&c.id&&c.name);      // [{id,name}]
 let shelfCat = "all";                                             // all | none | 分类id
 let shelfSort = lsGet("sf:shelfSort", "recent");
 let shelfOrder = lsArr("sf:order");                           // 手动顺序：书的 id 列表
-const catOf = b => (b.cat && CATS.some(c=>c.id===b.cat)) ? b.cat : "";
+// 一本书可以同时放进好几个分类：b.cats 是分类 id 的列表（老版本只有一个 b.cat，也认）
+const catsOf = b => (Array.isArray(b.cats) ? b.cats : (b.cat ? [b.cat] : [])).filter(id => CATS.some(c=>c.id===id));
+const inCatId = (b, id) => id==="all" || (id==="none" ? !catsOf(b).length : catsOf(b).includes(id));
+let catOpenFor = null;                                            // 哪本书的分类面板开着
 function sortBooks(list){
   if (shelfSort==="name") return list.sort((a,b)=>(a.name||"").localeCompare(b.name||"","zh"));
   if (shelfSort==="size") return list.sort((a,b)=>(b.chars||0)-(a.chars||0));
@@ -766,7 +773,7 @@ function applyManualOrder(visibleIds){
 }
 function renderCats(){
   const box=$("shelfCats"); box.textContent="";
-  const count = id => BOOKS.filter(b=> id==="all" || catOf(b)===(id==="none"?"":id)).length;
+  const count = id => BOOKS.filter(b=> inCatId(b, id)).length;
   const chip=(id,name)=>{ const b=el("button","small",name+" "+count(id)); b.setAttribute("aria-pressed", shelfCat===id); b.onclick=()=>{ shelfCat=id; renderShelf(); }; box.append(b); };
   chip("all","全部"); chip("none","未分类");
   for (const c of CATS) chip(c.id, c.name);
@@ -824,7 +831,7 @@ function renderShelf(){
   renderCats();
   $("shelfSort").value = shelfSort;
   const q=shelfQuery.trim().toLowerCase();
-  const inCat = b => shelfCat==="all" || catOf(b)===(shelfCat==="none"?"":shelfCat);
+  const inCat = b => inCatId(b, shelfCat);
   const list=sortBooks(BOOKS.filter(b=> inCat(b) && (!shelfFav || b.fav) && (!q || (b.name||"").toLowerCase().includes(q) || (b.author||"").toLowerCase().includes(q))));
   const filtered = q || shelfFav || shelfCat!=="all";
   $("shelfCount").textContent = filtered ? list.length+" / "+BOOKS.length+" 本" : BOOKS.length+" 本";
@@ -834,7 +841,7 @@ function renderShelf(){
   for (const b of list){
     const d=el("div","item"), t=el("div","t"); d.dataset.id=b.id;
     if (b.fav) t.append(el("span","tag","★"));
-    if (shelfCat==="all" && catOf(b)) t.append(el("span","tag",(CATS.find(c=>c.id===b.cat)||{}).name||""));
+    for (const cid of catsOf(b)) if (cid!==shelfCat) t.append(el("span","tag",(CATS.find(c=>c.id===cid)||{}).name||""));
     if (b.platform) t.append(el("span","tag",b.platform));
     if (b.kind==="catalog") t.append(el("span","tag","只有目录"));
     t.append(document.createTextNode(b.name)); d.append(t);
@@ -845,14 +852,20 @@ function renderShelf(){
     fav.title="收藏"; fav.onclick=async()=>{ b.fav=!b.fav; try{ await bookSetMeta(b.id,{fav:b.fav}); }catch(e){} renderShelf(); };
     row.append(fav);
     if (canDrag){ const grip=el("span","grip","≡"); grip.title="按住拖动排序"; grip.setAttribute("aria-label","按住拖动排序"); enableDrag(grip, d, box, ids=>{ applyManualOrder(ids); }); row.prepend(grip); }
-    const cs=el("select","small"); cs.title="分类"; cs.setAttribute("aria-label","分类");
-    { const o=el("option",null,"未分类"); o.value=""; cs.append(o);
-      for (const c of CATS){ const o2=el("option",null,c.name); o2.value=c.id; cs.append(o2); }
-      const on=el("option",null,"＋ 新建分类…"); on.value="__new"; cs.append(on); cs.value=catOf(b); }
-    cs.onchange=async()=>{ let v=cs.value;
-      if (v==="__new"){ const name=prompt("新分类的名字"); v=addCat(name); if (v==null){ cs.value=catOf(b); return; } }
-      b.cat=v; try{ await bookSetMeta(b.id,{cat:v}); }catch(e){} renderShelf(); };
-    row.append(cs);
+    // 分类：一个小按钮，点开是一排可以多选的分类
+    const cb=el("button","small", catsOf(b).length ? "分类 "+catsOf(b).length : "分类"); cb.setAttribute("aria-expanded", String(catOpenFor===b.id));
+    cb.onclick=()=>{ catOpenFor = catOpenFor===b.id ? null : b.id; renderShelf(); };
+    row.append(cb);
+    let catPanel=null;
+    if (catOpenFor===b.id){
+      catPanel=el("div","catpick");
+      const setCats=async ids=>{ b.cats=ids; b.cat=""; try{ await bookSetMeta(b.id,{cats:ids, cat:""}); }catch(e){} renderShelf(); };
+      for (const c of CATS){ const on=catsOf(b).includes(c.id); const k=el("button",null,c.name); k.setAttribute("aria-pressed", String(on));
+        k.onclick=()=> setCats(on ? catsOf(b).filter(x=>x!==c.id) : catsOf(b).concat(c.id)); catPanel.append(k); }
+      const nw=el("button",null,"＋ 新建分类"); nw.onclick=()=>{ const id=addCat(prompt("新分类的名字")); if (id!=null) setCats([...new Set(catsOf(b).concat(id))]); };
+      catPanel.append(nw);
+      if (!CATS.length) catPanel.prepend(el("span","hint","还没有分类，先新建一个。可以多选。"));
+    }
     const mk=el("button","small","做角色卡"), sv=el("button","small","存到手机"), sh=el("button","small","发送"), del=el("button","small","删除");
     if (b.url){ const go=el("button","small"+(b.kind==="catalog"?" primary":""),"打开导书"); go.onclick=()=>{ show("export"); $("bkInput").value=b.url; $("bkRecognize").click(); }; row.append(go); }
     if (b.kind==="catalog") mk.hidden = true;
@@ -875,7 +888,7 @@ function renderShelf(){
       no.onclick=()=>eb.remove();
       r2.append(ok,auto,no); eb.append(n,a,r2); d.append(eb); n.focus();
     };
-    row.append(mk, sv, sh, ed, del); d.append(row); box.append(d);
+    row.append(mk, sv, sh, ed, del); d.append(row); if (catPanel) d.append(catPanel); box.append(d);
   }
 }
 async function loadBooks(){

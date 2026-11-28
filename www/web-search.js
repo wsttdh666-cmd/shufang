@@ -1242,6 +1242,7 @@
         ev.preventDefault(); ev.stopPropagation();
         if (pv) { pv.hidden = !pv.hidden; pvBtn.textContent = pv.hidden ? "预览 ▸" : "收起 ▾"; pvBtn.setAttribute("aria-expanded", String(!pv.hidden)); return; }
         pv = el("div", "pv", "正在读这一章…"); pv.tabIndex = 0; wrap.after(pv);
+        try { box.scrollTop = wrap.offsetTop - box.offsetTop; } catch (e) { }      // 把这一章顶到列表最上面，下面整块留给预览
         pvBtn.textContent = "收起 ▾"; pvBtn.setAttribute("aria-expanded", "true");
         try {
           if (!c.pvText) c.pvText = (await downloadChapter(b.source, c.url)).text || "";

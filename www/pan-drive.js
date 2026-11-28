@@ -120,6 +120,7 @@
             url: prov.loginUrl, ua: UA,
             hint: "登录" + prov.name + "。登录成功后点右上角“登录好了”。登录一次，以后转存不用再登录。"
           });
+          if (window.sfWaitBack) await window.sfWaitBack();   // 等你登录完回到 App 再接着转存
         } catch (e) { }
         if (!(await loggedIn(prov))) { btn.textContent = "没登录成功，再点一次"; btn.disabled = false; return; }
       }

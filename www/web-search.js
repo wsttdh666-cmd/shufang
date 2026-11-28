@@ -66,11 +66,15 @@
   }
 
   // 用隐藏 WebView 渲染页面（执行 JS、带 cookie），能过大多数反爬。只在 App 里可用。
-  async function fetchRendered(url, ua, timeout) {
+  // 用隐藏的真浏览器（WebView）打开页面再取整页：跟你自己用浏览器打开是同一套会话和 cookie。
+  // until：一段 JS 表达式，页面里为真才算加载好；不给就等正文有点内容为止。
+  const READY_TEXT = "document.body&&document.body.innerText.length>200";
+  async function fetchRendered(url, ua, timeout, until) {
     if (!NATIVE) throw new Error("渲染模式只能在 App 里用");
     let r;
     try {
-      r = await Capacitor.nativePromise("AppTools", "getRendered", { url, ua: ua || UA, timeout: timeout || 20000 });
+      r = await Capacitor.nativePromise("AppTools", "getRendered",
+        { url, ua: ua || UA, timeout: timeout || 15000, generic: true, until: until || READY_TEXT, settle: 700 });
     } catch (e) {
       throw new Error("连不上：" + ((e && e.message) || e));
     }
@@ -79,7 +83,6 @@
     return { html, doc: new DOMParser().parseFromString(html, "text/html") };
   }
 
-  // 普通请求优先；被反爬拦了（403/超时/5xx）再用隐藏 WebView 渲染兜底
   async function fetchSmart(url, timeout, ua) {
     try {
       return await fetchPage(url, timeout || 9000, ua || UA);
@@ -455,44 +458,68 @@
     return out;
   }
 
-  const isCaptcha = h => /punish|captcha|x5sec|validate|滑动|拖动|人机验证|verify/i.test(h || "");
+  const isCaptcha = h => /punish|captcha|x5sec|_____tmd_____|滑动验证|拖动滑块|人机验证/i.test(h || "");
+  // 搜索结果页就绪：页面上已经有一批站外链接，且不在验证页上
+  const SERP_READY = "document.querySelectorAll('a[href^=http]').length>15&&!/punish|captcha/.test(location.href)";
 
-  // 抓一页搜索结果并解析（checkCaptcha：仅第一页做验证码兜底/报错）
-  async function fetchEngPage(eng, url, keyword, checkCaptcha) {
-    let doc, html;
-    if (eng.render && NATIVE) {
-      ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 22000));
-    } else {
-      try { ({ doc, html } = await fetchPage(url, 12000, DESKTOP_UA)); }
-      catch (e) { if (NATIVE) ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 22000)); else throw e; }
-    }
-    let results = parseSerp(doc, eng.host, keyword);
-    if (checkCaptcha && !results.length && isCaptcha(html) && NATIVE && !eng.render) {
-      try { ({ doc, html } = await fetchRendered(url, DESKTOP_UA, 25000)); results = parseSerp(doc, eng.host, keyword); }
+  function verifyError(eng, url) {
+    const e = new Error(eng.name + "要你先过一下人机验证（跟浏览器里偶尔弹的滑块一样）。点下面的按钮滑一下，之后就能正常搜了。");
+    e.needVerify = true; e.verifyUrl = url; e.engName = eng.name;
+    return e;
+  }
+
+  // 抓一页搜索结果。先走快的直连；第一页如果被挡，就按「真浏览器」的路子一层层来：
+  // 清掉 App 里存的旧 cookie 重新拿会话 → 用隐藏的真浏览器打开 → 还不行就请你亲手过一次验证。
+  async function fetchEngPage(eng, url, keyword, first) {
+    let doc, html = "", results = [];
+    const raw = async () => {
+      try { ({ doc, html } = await fetchPage(url, 12000, UA)); results = parseSerp(doc, eng.host, keyword); }
+      catch (e) { html = ""; results = []; }
+    };
+    const rendered = async () => {
+      try { ({ doc, html } = await fetchRendered(url, UA, 14000, SERP_READY)); results = parseSerp(doc, eng.host, keyword); }
       catch (e) { }
+    };
+    if (eng.render && NATIVE) await rendered(); else await raw();
+    if (results.length || !first) return results;
+
+    if (NATIVE) {
+      if (isCaptcha(html) && eng.warmup) {
+        // App 里存的旧 cookie 可能已经被标记，清掉重新拿一个干净的会话再试
+        try { await Capacitor.nativePromise("AppTools", "logout", { url: eng.warmup, domain: "." + eng.host }); } catch (e) { }
+        try { await fetchPage(eng.warmup, 10000, UA); } catch (e) { }
+        await raw();
+        if (results.length) return results;
+      }
+      if (!eng.render) { await rendered(); if (results.length) return results; }
     }
-    if (checkCaptcha && !results.length && isCaptcha(html)) {
-      throw new Error(eng.name + '被限流了（需要人机验证），这多半是短时间搜太多次。等几分钟再搜，或在密钥页换个引擎，或用上面的「粘贴网址」直接下。');
-    }
+    if (isCaptcha(html)) throw verifyError(eng, url);
     return results;
   }
 
   async function searchViaEngine(keyword) {
     const eng = ENG();
-    // 先访问首页拿会话 cookie，否则夸克等会把无 cookie 的请求当机器人、返回验证码页
-    if (eng.warmup) { try { await fetchPage(eng.warmup, 10000, DESKTOP_UA); } catch (e) { } }
     const q = eng.quote ? '"' + keyword + '" 小说' : keyword + " 小说";
     const pages = eng.pages || 1;
     const pageUrl = p => eng.base + encodeURIComponent(q) + (eng.pageParam && p > 1 ? eng.pageParam + p : "");
 
-    // 第一页做验证码兜底；后面几页顺序抓、每页之间停一下、空了就停——
-    // 别并发密集请求，否则容易被当机器人弹验证码
+    // 还没有这个引擎的会话 cookie 时，先像浏览器一样逛一下首页拿到它；已经有了就直接搜
+    if (eng.warmup) {
+      let has = !NATIVE;
+      if (NATIVE) {
+        try { const c = await Capacitor.nativePromise("AppTools", "cookieNames", { url: eng.warmup }); has = !!(c && c.names && c.names.length); }
+        catch (e) { has = false; }
+      }
+      if (!has) { try { await fetchPage(eng.warmup, 10000, UA); } catch (e) { } }
+    }
+
+    // 后面几页顺序抓，空了就停
     let all = await fetchEngPage(eng, pageUrl(1), keyword, true);
     for (let p = 2; p <= pages; p++) {
-      await sleep(900 + Math.random() * 500);
+      await sleep(500 + Math.random() * 400);
       let rs = [];
       try { rs = await fetchEngPage(eng, pageUrl(p), keyword, false); } catch (e) { break; }
-      if (!rs.length) break;   // 这页空了（限流或没更多），不再往下翻
+      if (!rs.length) break;
       all = all.concat(rs);
     }
     // 跨页去重（按书页链接）
@@ -635,6 +662,7 @@
   let filter = "all";                 // all | pan | web
   try { filter = localStorage.getItem("sf:filter") || "all"; } catch (e) { }
   let searchDone = false;
+  let webVerify = null;               // 引擎要人机验证时：{url, name}
   let searching = false;              // 在线搜索进行中（边搜边出）
   let webErr = [];
 
@@ -716,6 +744,7 @@
     searching = true;
     webResults = [];
     webErr = [];
+    webVerify = null;
     renderWebResults();
     applyFilter();
 
@@ -764,6 +793,13 @@
       (await searchViaEngine(kw)).forEach(add);
       if (onProgress) onProgress();
     } catch (e) {
+      if (e && e.needVerify) {
+        // 引擎要人机验证：直接给按钮让你过一下，不再去撞各站（多半也连不上，白等）
+        webVerify = { url: e.verifyUrl, name: e.engName };
+        webErr.push(e.message);
+        if (onProgress) onProgress();
+        return;
+      }
       webErr.push(ENG().name + "：" + ((e && e.message) || String(e)));
       if (onProgress) onProgress();
     }
@@ -781,16 +817,53 @@
     }));
   }
 
+  // 等你从登录/验证页面回到 App（那个页面盖在上面时本页会变成不可见）
+  function waitBack() {
+    return new Promise(res => {
+      let seenHidden = document.hidden, finished = false;
+      const end = () => { if (finished) return; finished = true; document.removeEventListener("visibilitychange", on); res(); };
+      const on = () => { if (document.hidden) seenHidden = true; else if (seenHidden) end(); };
+      document.addEventListener("visibilitychange", on);
+      setTimeout(() => { if (!seenHidden) end(); }, 4000);     // 页面根本没盖上来，就别傻等
+      setTimeout(end, 10 * 60 * 1000);
+    });
+  }
+  window.sfWaitBack = waitBack;
+
+  // 打开看得见的浏览器让你亲手过一次验证；cookie 留在 App 里，回来自动重搜
+  async function doVerify(btn) {
+    if (!webVerify) return;
+    const v = webVerify;
+    btn.disabled = true;
+    btn.textContent = "验证页打开中…";
+    try {
+      await Capacitor.nativePromise("AppTools", "login", {
+        url: v.url, ua: UA,
+        hint: "按页面提示滑一下验证；看到搜索结果出来后，点右上角「登录好了」。想更稳可以顺手登录" + v.name + "。"
+      });
+      await waitBack();
+    } catch (e) { }
+    doCombinedSearch();
+  }
+
   function renderWebResults() {
     const box = $("webList");
     box.textContent = "";
     $("webCount").textContent = webResults.length + " 个";
 
     if (!webResults.length) {
-      box.append(el("p", "hint",
-        searching ? "搜索中…" + (webErr.length ? "（" + webErr.join("；") + "）" : "")
-          : webErr.length ? "没搜到。" + webErr.join("；")
-            : '没搜到结果。换个关键词，或到"密钥"里检查、添加源站。'));
+      if (webVerify) {
+        box.append(el("p", "hint", webErr.join("；")));
+        const b = el("button", "primary", "去" + webVerify.name + "过一下验证");
+        b.onclick = () => doVerify(b);
+        box.append(b);
+      } else {
+        box.append(el("p", "hint",
+          searching && !webErr.length ? "搜索中…"
+            : searching ? "搜索引擎没搜到，正在直接问各个站…（" + webErr.join("；") + "）"
+              : webErr.length ? "没搜到。" + webErr.join("；")
+                : "没搜到结果。换个关键词，或到「密钥」里检查、添加源站。"));
+      }
     }
 
     for (const r of webResults) {

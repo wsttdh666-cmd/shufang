@@ -419,6 +419,11 @@ public class AppToolsPlugin extends Plugin {
         final String url = call.getString("url", "");
         final String ua = call.getString("ua", "");
         final int timeout = call.getInt("timeout", 30000);
+        // 通用模式：不等晋江的正文节点，页面加载完、稳定一下就把整页带回去。
+        // until 是一段 JS 表达式，为真才算页面就绪（比如搜索结果已经出来）；不给就只等 settle 毫秒。
+        final boolean generic = call.getBoolean("generic", false);
+        final String until = call.getString("until", "");
+        final int settle = call.getInt("settle", 1200);
         new Handler(Looper.getMainLooper()).post(() -> {
             android.view.ViewGroup root = (android.view.ViewGroup) getActivity().getWindow().getDecorView();
 
@@ -487,10 +492,37 @@ public class AppToolsPlugin extends Plugin {
                 @Override
                 public void onPageFinished(WebView view, String pageUrl) {
                     if (done[0]) return;
+                    if (generic) {
+                        h.postDelayed(() -> pollGeneric(wv, call, done, h, until, cleanup), settle);
+                        return;
+                    }
                     h.postDelayed(() -> pollVip(wv, call, done, h, 0, cleanup, hint), 2000);
                 }
             });
             wv.loadUrl(url);
+        });
+    }
+
+    // 通用渲染：条件满足（或没给条件）就把整页 HTML 带回去；不满足就每半秒再看一次，
+    // 一直到 getRendered 里的总超时兜底（超时也会把当时的页面带回去）。
+    private void pollGeneric(WebView wv, PluginCall call, boolean[] done, Handler h, String until, Runnable cleanup) {
+        if (done[0]) return;
+        String cond = (until == null || until.isEmpty()) ? "true" : until;
+        String js = "(function(){try{if(!(" + cond + "))return '';"
+            + "return btoa(unescape(encodeURIComponent(document.documentElement.outerHTML)))}catch(e){return ''}})()";
+        wv.evaluateJavascript(js, b64 -> {
+            if (done[0]) return;
+            String data = b64 == null ? "" : b64;
+            if (data.startsWith("\"") && data.endsWith("\"")) data = data.substring(1, data.length() - 1);
+            if (data.isEmpty() || data.equals("null")) {
+                h.postDelayed(() -> pollGeneric(wv, call, done, h, until, cleanup), 500);
+                return;
+            }
+            done[0] = true;
+            String finalUrl = "";
+            try { finalUrl = wv.getUrl(); } catch (Exception ignore) {}
+            cleanup.run();
+            call.resolve(new JSObject().put("status", 200).put("data", data).put("url", finalUrl == null ? "" : finalUrl));
         });
     }
 

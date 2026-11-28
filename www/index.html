@@ -135,6 +135,13 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 .ckrow>button{flex:0 0 auto;min-height:32px;padding:0 10px;font-size:13px;margin-right:6px}
 .chlist .pv{margin:2px 8px 10px;flex:none;height:46vh;max-height:none;font-size:14px;line-height:1.75}
 .chlist.pick:has(.pv:not([hidden])){max-height:82vh}
+.cscard{display:flex;gap:10px;align-items:flex-start}
+.cscard img{width:72px;height:108px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none;background:var(--bg)}
+.cscard .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+#csCard{display:flex;flex-direction:column;gap:10px}
+#csCard[hidden]{display:none}
+#csCard textarea,#csStyles textarea,#csManualBox textarea{width:100%;font-size:14px;line-height:1.6}
+.csline{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px}
 .catpick{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .catpick button{min-height:32px;padding:0 12px;border-radius:16px;font-size:13px}
 .catpick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
@@ -291,7 +298,18 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
       <label for="cardName">书名<input type="text" id="cardName" autocomplete="off"></label>
       <label for="cardChar">做成角色卡的角色（留空则选出场最多的）<input type="text" id="cardChar" autocomplete="off"></label>
     </div>
-    <label for="cardCover">角色卡封面图（可选）<input type="file" id="cardCover" accept="image/*"></label>
+    <div class="seg" id="csMode" role="radiogroup" aria-label="做法"><button role="radio" data-v="api" aria-checked="true">接口自动做</button><button role="radio" data-v="manual" aria-checked="false">手动：复制给 AI</button></div>
+    <label for="csType">卡的类型<select id="csType"><option value="single">单人卡：AI 演一个角色</option><option value="world">世界卡：AI 当旁白，演书里所有人</option></select></label>
+    <label for="csRole">你演谁<select id="csRole"><option value="oc">我的原创人物，进入这个世界</option><option value="replace">顶替书里的一个人（主角或别人）</option></select></label>
+    <label for="csWho" id="csWhoBox" hidden>顶替谁（写书里的名字）<input type="text" id="csWho" autocomplete="off"></label>
+    <h2>开场白<small>每个开场白是一条世界线</small></h2>
+    <p class="hint">在酒馆里左右滑动切换开场白时，世界书里属于那条线的条目会自动跟着换。</p>
+    <div class="list" id="csLines"></div>
+    <div class="row fill"><button class="small" id="csLineAdd">＋ 再加一个开场白</button></div>
+    <label for="csStyle">文风<select id="csStyle"></select></label>
+    <label for="cardCover">封面图（可选，之后在卡库里也能换）<input type="file" id="cardCover" accept="image/*"></label>
+    <p class="note warn" id="csWarn" hidden></p>
+    <div id="csApiBox" style="display:flex;flex-direction:column;gap:10px">
     <label for="cardProf">用哪个模型接口<select id="cardProf"></select></label>
     <details><summary>高级设置</summary>
       <div class="grid" style="margin-top:8px">
@@ -302,6 +320,14 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     </details>
     <p class="hint" id="cardInfo"></p>
     <div class="row fill"><button class="primary" id="cardGo">开始生成</button></div>
+    </div>
+    <div id="csManualBox" hidden style="display:flex;flex-direction:column;gap:10px">
+      <p class="hint">三步：① 点下面复制提示词 ② 发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT）③ 把它的回复整段粘回下面。</p>
+      <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>复制提示词＋全文</button></div>
+      <label for="csPaste">把 AI 的回复粘到这里<textarea id="csPaste" rows="6" placeholder="整段粘进来就行，前后多几句话也没关系"></textarea></label>
+      <div class="row fill"><button class="primary" id="csParse">做成卡，存进卡库</button></div>
+      <p class="hint" id="csManualMsg"></p>
+    </div>
   </section>
   <section id="cardProg" hidden>
     <h2>进度</h2><p class="note" id="cardMsg"></p><div class="bar"><i id="cardBar"></i></div>
@@ -317,6 +343,29 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="hint"><i class="lamp b"></i>蓝灯：每轮都发给模型　<i class="lamp g"></i>绿灯：聊到触发词才发</p>
     <div class="list" id="cardList"></div>
   </section>
+  <section id="csLib">
+    <h2>卡库<small id="csLibCount"></small></h2>
+    <p class="hint" id="csLibMsg"></p>
+    <div class="list" id="csLibList"></div>
+  </section>
+  <section id="csCard" hidden></section>
+  <section id="csStyles">
+    <h2>文风库<small id="csStyleCount"></small></h2>
+    <p class="hint">存下各本书的文风，复制出来就是 &lt;writing_style&gt; 标签包着的一段，可以贴进酒馆预设，也可以在做卡时带进卡里。</p>
+    <div class="row fill"><button class="small" id="csStyleApi">从选中的书提炼（接口）</button><button class="small" id="csStyleManual">从书提炼（手动）</button><button class="small" id="csStyleNew">空白新建</button></div>
+    <div id="csStyleManualBox" hidden style="display:flex;flex-direction:column;gap:8px">
+      <p class="hint">提示词已复制。发给 AI 并附上这本书的 TXT，把回复粘回来：</p>
+      <textarea id="csStylePaste" rows="5" placeholder="把 AI 的回复粘到这里"></textarea>
+      <div class="row fill"><button class="primary small" id="csStyleSave">存进文风库</button></div>
+    </div>
+    <p class="hint" id="csStyleMsg"></p>
+    <div class="list" id="csStyleList"></div>
+  </section>
+  <details><summary>蓝灯、绿灯、注入位置是什么意思</summary>
+    <p class="hint"><i class="lamp b"></i>蓝灯：这条设定每一轮都发给 AI，适合世界的大规则。占字数，所以只留最要紧的几条。</p>
+    <p class="hint"><i class="lamp g"></i>绿灯：聊天里出现了触发词（比如某个人名、地名）才发给 AI，省字数，人物、地点、物件都用这个。</p>
+    <p class="hint">注入位置：这条设定塞在发给 AI 的那一大段话的哪里。越靠后离聊天越近，AI 越当回事。书房替你定好了：世界总纲放在角色设定前面，人物地点放在角色设定后面，开场白专属的条目优先级更高，文风放在最靠近聊天的位置。一般不用改，导进酒馆后想调可以在世界书里调。</p>
+  </details>
 </div>
 
 <!-- ============ 密钥 ============ -->
@@ -870,7 +919,7 @@ function renderShelf(){
     if (b.url){ const go=el("button","small"+(b.kind==="catalog"?" primary":""),"打开导书"); go.onclick=()=>{ show("export"); $("bkInput").value=b.url; $("bkRecognize").click(); }; row.append(go); }
     if (b.kind==="catalog") mk.hidden = true;
     else { const rd=el("button","small primary","阅读"); rd.onclick=()=>openReader(b); row.append(rd); }
-    mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name; cardInfo(); };
+    mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name; cardInfo(); if (window.CS) CS.refresh(); };
     const out = act => async () => { try{ const m = await fileOut(act, safe(b.name)+".txt", await bookText(b.id)); if (m) $("shelfMsg").textContent = m; }catch(e){ $("shelfMsg").textContent = "没成功："+(e.message||e); } };
     sv.onclick = out("save"); sh.onclick = out("share");
     del.onclick = async () => { if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="再点一次确认删除"; return; } await bookDel(b.id); loadBooks(); };
@@ -898,7 +947,7 @@ async function loadBooks(){
   if (!BOOKS.length){ const o=el("option",null,"书架是空的，先去导入"); o.value=""; sel.append(o); }
   for (const b of BOOKS){ const o=el("option",null,b.name); o.value=b.id; sel.append(o); }
   if (cur && BOOKS.some(b=>b.id===cur)) sel.value=cur; else if (BOOKS.length) $("cardName").value = BOOKS[0].name;
-  cardInfo();
+  cardInfo(); if (window.CS) CS.refresh();
 }
 $("shelfSearch").oninput = e => { shelfQuery = e.target.value; renderShelf(); };
 $("shelfSort").onchange = e => { shelfSort = e.target.value; lsSet("sf:shelfSort", shelfSort);
@@ -945,7 +994,7 @@ $("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").valu
 function cardInfo(){
   const b=BOOKS.find(x=>x.id===$("cardBook").value); if (!b){ $("cardInfo").textContent=""; return; }
   const n = Math.ceil(b.chars/(+$("cSize").value||20000));
-  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1)+" 次。第一次建议先拿一本短的试。";
+  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1+((window.CS && CS.readForm().lines.length) || 1))+" 次。第一次建议先拿一本短的试。";
 }
 $("cSize").oninput = $("cMax").oninput = cardInfo;
 
@@ -1016,7 +1065,7 @@ const S = {name:"", chunks:[], res:[], ents:null, card:null, skipped:0, running:
 const SKIP = new Set(["empty_completion","invalid_json"]);
 function log(t){ const e=$("cardLog"); e.textContent += (e.textContent?"\n":"") + new Date().toTimeString().slice(0,8)+" "+t; e.scrollTop=e.scrollHeight; }
 function setMsg(t, warn){ $("cardMsg").textContent=t; $("cardMsg").className="note"+(warn?" warn":""); }
-function total(){ return S.chunks.length + Math.ceil((S.ents?S.ents.length:(+$("cMax").value||60))/BATCH) + 1; }
+function total(){ return S.chunks.length + Math.ceil((S.ents?S.ents.length:(+$("cMax").value||60))/BATCH) + 1 + ((S.opts && S.opts.lines.length) || 1); }
 function progress(done){ $("cardBar").style.width = Math.min(100,Math.round(100*done/total()))+"%"; }
 function cardUi(){ $("cardGo").disabled=S.running; $("cardStop").hidden=!S.running; $("cardResume").hidden = S.running || !S.chunks.length || !!S.built; }
 const ask = async prompt => parseJson(await apiText(prompt));
@@ -1029,7 +1078,9 @@ async function cardStart(){
   log("使用接口："+p.name+"（"+p.model+"）");
   const text = await bookText(id); if (!text){ setMsg("这本书读不出来，重新导入一次。", true); return; }
   const r = splitChunks(text, Math.max(5000, Math.min(60000, +$("cSize").value||20000)));
-  Object.assign(S, {name:$("cardName").value.trim()||"未命名", chunks:r.chunks, res:new Array(r.chunks.length).fill(null), ents:null, card:null, skipped:0, stop:false, built:null});
+  const opts = CS.readForm(); const bad = CS.checkForm(opts); if (bad){ setMsg(bad, true); return; }
+  Object.assign(S, {name:$("cardName").value.trim()||"未命名", chunks:r.chunks, res:new Array(r.chunks.length).fill(null), ents:null, card:null, skipped:0, stop:false, built:null,
+    opts, bookId:id, base:null, lineRes:[], styleRes:null, lib:null, want:""});
   log("全文 "+r.length.toLocaleString()+" 字，"+r.chapters+" 章，分成 "+r.chunks.length+" 块");
   cardRun();
 }
@@ -1072,35 +1123,14 @@ async function cardRun(){
       progress(n + Math.ceil((b+BATCH)/BATCH));
     }
     const chars = S.ents.filter(e=>e.type==="角色");
-    const want = $("cardChar").value.trim() || (chars[0]||S.ents[0]).name;
+    const want = S.want || (S.want = $("cardChar").value.trim() || (chars[0]||S.ents[0]).name);      // 定下来就不变，暂停后“继续”也对着同一个人写
     const hit = S.ents.find(e=>e.keys.includes(want)) || null;
-    if (!S.card){
-      if (S.stop) throw {code:"cancelled"};
-      setMsg("正在写角色卡："+want);
-      const pick = S.ents.slice(0,30); if (hit && !pick.includes(hit)) pick.push(hit);
-      const c = await ask(cardPrompt(S.name, want, pick.map(e=>"【"+e.name+"｜"+e.type+"】"+e.content.slice(0,400)).join("\n")));
-      if (!c || typeof c!=="object" || Array.isArray(c)) throw {code:"invalid_json"};
-      const card = {}; for (const k of ["char_name","world_overview","description","personality","scenario","first_mes"]) card[k]=String(c[k]||"").trim();
-      card.char_name = card.char_name || want; card.tags = Array.isArray(c.tags) ? c.tags.map(String).slice(0,8) : [];
-      S.card = card;
-    }
-    let uid=0, blueLeft=Math.max(0, Math.min(20, +$("cBlue").value||0));
-    const entries=[wiEntry(0,"世界观总纲",[],S.card.world_overview,true,100)];
-    for (const e of S.ents){ if (e===hit) continue; const blue = e.type==="设定" && blueLeft>0; if (blue) blueLeft--;
-      uid++; entries.push(wiEntry(uid, e.type+"|"+e.name, e.keys, "【"+e.name+"】"+e.content, blue, blue?90:50)); }
-    const {v2,v3} = buildCard(S.card, entries, S.name);
-    let base;
-    try{ base = S.coverFile ? await coverPng(S.coverFile) : await placeholderPng(S.card.char_name); }
-    catch(e){ log("封面图用不了，改用默认图"); base = await placeholderPng(S.card.char_name); }
-    S.built = {png:embedCard(base, v2, v3), wb:JSON.stringify({entries:Object.fromEntries(entries.map(e=>[String(e.uid),e]))}, null, 2), char:S.card.char_name};
-    const nb = entries.filter(e=>e.constant).length;
-    progress(total()); setMsg("完成"); log("完成：蓝灯 "+nb+" 条，绿灯 "+(entries.length-nb)+" 条");
-    $("cardSum").textContent = "角色卡："+S.card.char_name+"。蓝灯 "+nb+" 条，绿灯 "+(entries.length-nb)+" 条"+(S.skipped?"。有 "+S.skipped+" 块没读成被跳过":"")+"。内容是模型的概括，导入酒馆后建议自己过一遍。";
-    const box=$("cardList"); box.textContent="";
-    for (const e of entries){ const d=el("details"), m=el("summary"); m.append(el("i","lamp "+(e.constant?"b":"g")), document.createTextNode(e.comment)); d.append(m);
-      if (!e.constant) d.append(el("p","keys","触发词："+e.key.join("、"))); d.append(el("p",null,e.content)); box.append(d); }
-    $("cardimg").src = URL.createObjectURL(S.built.png); $("saveMsg").textContent=""; $("cardRes").hidden=false;
-    $("cardRes").scrollIntoView({block:"start"});
+    // 写卡、写每个开场白、带文风、存进卡库，都在 card-studio.js 里
+    const before = n + Math.ceil(S.ents.length/BATCH);
+    const lib = await CS.finishApi(S, hit, want, {ask, log, setMsg, tick: k => progress(before + k), blue: Math.max(0, Math.min(20, +$("cBlue").value||0))});
+    S.built = {done:true};
+    progress(total()); setMsg("完成，已存进下面的卡库。"); log("完成：《"+S.name+"》→ "+lib.card.name+"，开场白 "+lib.card.greetings.length+" 个，世界书 "+lib.entries.length+" 条");
+    if ($("csCard").hidden) CS.openCard(lib.id);      // 你正开着另一张卡在改的话就不打断，新卡在卡库里
   }catch(e){
     const code = e && e.code;
     if (code==="invalid_json") setMsg("角色卡这一步返回的格式不对。点“继续”再试一次。", true);
@@ -1198,6 +1228,7 @@ if (NATIVE) setTimeout(takeShared, 500);   // 是被「分享 / 打开方式」�
 <script src="jj-candidates.js"></script>
 <script src="jjfont.js"></script>
 <script src="shelf-merge.js"></script>
+<script src="card-studio.js"></script>
 <script src="link-import.js"></script>
 <script src="reader.js"></script>
 <script src="web-search.js"></script>

@@ -485,12 +485,15 @@
     const pages = eng.pages || 1;
     const pageUrl = p => eng.base + encodeURIComponent(q) + (eng.pageParam && p > 1 ? eng.pageParam + p : "");
 
-    // 第一页做验证码兜底；后面几页并行、尽力而为（失败忽略），多翻几页能出更多站
+    // 第一页做验证码兜底；后面几页顺序抓、每页之间停一下、空了就停——
+    // 别并发密集请求，否则容易被当机器人弹验证码
     let all = await fetchEngPage(eng, pageUrl(1), keyword, true);
-    if (pages > 1) {
-      const more = [];
-      for (let p = 2; p <= pages; p++) more.push(fetchEngPage(eng, pageUrl(p), keyword, false).catch(() => []));
-      (await Promise.all(more)).forEach(rs => { all = all.concat(rs); });
+    for (let p = 2; p <= pages; p++) {
+      await sleep(900 + Math.random() * 500);
+      let rs = [];
+      try { rs = await fetchEngPage(eng, pageUrl(p), keyword, false); } catch (e) { break; }
+      if (!rs.length) break;   // 这页空了（限流或没更多），不再往下翻
+      all = all.concat(rs);
     }
     // 跨页去重（按书页链接）
     const seen = new Set(), out = [];

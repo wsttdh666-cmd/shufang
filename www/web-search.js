@@ -890,6 +890,8 @@
     try { return (PAN.good ? PAN.good.length : 0) + (PAN.rest ? PAN.rest.length : 0); }
     catch (e) { return 0; }
   }
+  let panStatus = null;               // 网盘那边后到的结果并进来时，刷新一下计数
+  window.onPanUpdate = () => { if (panStatus) panStatus(); };
 
   function applyFilter() {
     for (const b of document.querySelectorAll("[data-filter]"))
@@ -901,7 +903,7 @@
     // 正在看某本书的详情 / 下载进度时，不被筛选打断
     const inWebDrill = !$("webInfo").hidden || !$("webRun").hidden;
 
-    $("panBox").hidden = !(showPan && panCount() > 0);
+    $("panBox").hidden = !(showPan && (panCount() > 0 || (PAN.note && filter === "pan")));          // 只看网盘时，没结果也把“这次给了几条”亮出来
     if (!showWeb) {
       $("webBox").hidden = true;
       $("webInfo").hidden = true;
@@ -972,8 +974,9 @@
     let panDone = false;
     const status = () => {
       $("searchMsg").textContent = "在线站点 " + webResults.length + " 个 · 网盘 "
-        + (panDone ? panCount() + " 条" : "搜索中…") + "。用上面的标签切换查看。";
+        + (!panDone ? "搜索中…" : PAN.err ? "没搜成（" + PAN.err + "）" : panCount() + " 条") + "。";
     };
+    panStatus = () => { if (panDone) { status(); applyFilter(); } };
 
     // 网盘搜索：index.html 的 doSearch 会自己把结果渲染到 panBox（慢，不阻塞在线结果）
     const panP = Promise.resolve()

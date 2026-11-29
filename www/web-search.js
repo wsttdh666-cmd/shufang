@@ -931,11 +931,43 @@
     let raw = $("webUrl").value.trim();
     if (!raw) return;
     if (!/^https?:\/\//i.test(raw)) raw = "https://" + raw;
-    let origin, host;
-    try { const u = new URL(raw); origin = u.origin; host = u.hostname.replace(/^www\./, ""); }
+    let origin, host, path;
+    try { const u = new URL(raw); origin = u.origin; host = u.hostname.replace(/^www\./, ""); path = u.pathname; }
     catch (e) { setWebMsg("webNotice", "网址不对，复制完整的书籍链接再试。", "warn"); $("webNotice").hidden = false; return; }
     searchDone = true;
+    // 链接本身就是一个 txt 文件：直接下回来存进书架（很多“免费下载 txt”的站就是这种链接）
+    if (/\.(txt|text)(\?|#|$)/i.test(path)) { await importTxtUrl(raw, host, origin); return; }
     openWebBook({ title: host, url: raw, source: { name: host, base: origin, type: "biquge", engine: true } });
+  }
+
+  // 下一个 .txt 链接：下回来、认出编码、整本存进书架。能切出章节就按章存，切不出就整本存。
+  async function importTxtUrl(raw, host, origin) {
+    $("webInfo").hidden = true; $("webRun").hidden = true; $("webNotice").hidden = false;
+    let sec = 0;
+    const tick = () => setWebMsg("webNotice", "正在下载 TXT…已 " + sec + " 秒" + (sec >= 8 ? "（大书可能要等一会儿）" : ""));
+    tick(); const timer = setInterval(() => { sec++; tick(); }, 1000);
+    try {
+      const r = await fetchPage(raw, 60000);
+      clearInterval(timer);
+      const text = String(r.html || "").replace(/\r\n?/g, "\n").trim();
+      if (!text) throw new Error("下回来的内容是空的，链接可能已失效。");
+      // 这个 .txt 其实是一张网页（有些站的下载要先过一跳，或链接失效跳到了落地页）：转去按网页抓目录。
+      // 真正的小说 txt 里不会出现这些 HTML 标签，所以见到就当网页
+      if (/<!doctype html|<html[\s>]|<body[\s>]|<div[\s>]|<script[\s>]/i.test(text.slice(0, 3000))) {
+        setWebMsg("webNotice", "这个链接打开的是网页不是 txt，正改用抓目录的办法…");
+        openWebBook({ title: host, url: r.url || raw, source: { name: host, base: origin, type: "biquge", engine: true } });
+        return;
+      }
+      let name = "";
+      try { name = decodeURIComponent((raw.split(/[?#]/)[0].split("/").pop() || "")); } catch (e) { name = raw.split(/[?#]/)[0].split("/").pop() || ""; }
+      name = name.replace(/\.(txt|text)$/i, "").trim() || host || "下载的小说";
+      await bookAddNamed(name + ".txt", text, undefined, { platform: host, url: raw });
+      if (typeof loadBooks === "function") try { await loadBooks(); } catch (e) { }
+      setWebMsg("webNotice", "下载好了，已存进书架" + (bookAddNamed.merged ? "（和已有的那本合并了）" : "：《" + name + "》") + "。到“书架”就能看到。", "ok");
+    } catch (e) {
+      clearInterval(timer);
+      setWebMsg("webNotice", "下载失败：" + ((e && e.message) || e) + "。要是链接是网页不是文件，就不填 txt、直接粘书的网址。", "warn");
+    }
   }
   if ($("webOpenUrl")) $("webOpenUrl").onclick = openPastedUrl;
   if ($("webUrl")) $("webUrl").onkeydown = e => { if (e.key === "Enter") openPastedUrl(); };

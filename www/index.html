@@ -142,6 +142,15 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 #csCard[hidden]{display:none}
 #csCard textarea,#csStyles textarea,#csManualBox textarea{width:100%;font-size:14px;line-height:1.6}
 .csline{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px}
+.ckline{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+.ckline input{width:22px;height:22px;flex:none;min-height:0}
+.csidea{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.csidea input[type=checkbox]{width:22px;height:22px;flex:none;min-height:0;margin-top:2px}
+.csidea .bd{flex:1;min-width:0}
+#csCard [inert]{opacity:.5}
+.csidea .tz{color:var(--mute);font-size:13px;line-height:1.5}
+#csCard details>summary{padding:8px 0;font-size:14px}
+#csCard details[open]{display:flex;flex-direction:column;gap:8px;padding-bottom:10px}
 .catpick{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .catpick button{min-height:32px;padding:0 12px;border-radius:16px;font-size:13px}
 .catpick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
@@ -303,9 +312,17 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <label for="csRole">你演谁<select id="csRole"><option value="oc">我的原创人物，进入这个世界</option><option value="replace">顶替书里的一个人（主角或别人）</option></select></label>
     <label for="csWho" id="csWhoBox" hidden>顶替谁（写书里的名字）<input type="text" id="csWho" autocomplete="off"></label>
     <h2>开场白<small>每个开场白是一条世界线</small></h2>
-    <p class="hint">在酒馆里左右滑动切换开场白时，世界书里属于那条线的条目会自动跟着换。</p>
+    <p class="hint">AI 会贴着这本书帮你想一批开场（原著里的关键时刻、IF 线、平行世界、日常和重头戏都有）。在酒馆里左右滑动切换开场白时，世界书里属于那条线的条目自动跟着换。</p>
+    <div class="grid">
+      <label for="csAiN">让 AI 想几个<input type="number" id="csAiN" min="0" max="20" value="10" inputmode="numeric"></label>
+      <label for="csLen">每个开场白多长<select id="csLen"><option value="short">短：300–500 字</option><option value="std">标准：600–900 字</option><option value="long">长：1000–1500 字</option></select></label>
+    </div>
+    <label for="csAiHow">AI 想出来之后<select id="csAiHow"><option value="write">直接全写出来，让它发挥</option><option value="pick">先给我看点子，我挑了再写</option></select></label>
+    <label for="csFocus">想要的方向（可不填）<input type="text" id="csFocus" autocomplete="off" placeholder="比如：感情向多一点；来两个搞笑的；别太虐"></label>
     <div class="list" id="csLines"></div>
-    <div class="row fill"><button class="small" id="csLineAdd">＋ 再加一个开场白</button></div>
+    <div class="row fill"><button class="small" id="csLineAdd">＋ 我自己指定一个开场</button></div>
+    <label class="ckline"><input type="checkbox" id="csBlank" checked><span>再加一个空白开场白，留给我自己写</span></label>
+    <label class="ckline"><input type="checkbox" id="csIndex" checked><span>第一页放一张开场目录（列出所有开场的标题和一句话）</span></label>
     <label for="csStyle">文风<select id="csStyle"></select></label>
     <label for="cardCover">封面图（可选，之后在卡库里也能换）<input type="file" id="cardCover" accept="image/*"></label>
     <p class="note warn" id="csWarn" hidden></p>
@@ -322,10 +339,10 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <div class="row fill"><button class="primary" id="cardGo">开始生成</button></div>
     </div>
     <div id="csManualBox" hidden style="display:flex;flex-direction:column;gap:10px">
-      <p class="hint">三步：① 点下面复制提示词 ② 发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT）③ 把它的回复整段粘回下面。</p>
+      <p class="hint">分两步，免得 AI 一次写不完。第一步：点下面复制提示词，发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT），把它的回复整段粘回下面，得到设定、世界书和一批开场点子。第二步：在打开的卡里勾好想要的开场，再复制一次提示词让它写正文。</p>
       <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>复制提示词＋全文</button></div>
       <label for="csPaste">把 AI 的回复粘到这里<textarea id="csPaste" rows="6" placeholder="整段粘进来就行，前后多几句话也没关系"></textarea></label>
-      <div class="row fill"><button class="primary" id="csParse">做成卡，存进卡库</button></div>
+      <div class="row fill"><button class="primary" id="csParse">粘好了，存进卡库</button></div>
       <p class="hint" id="csManualMsg"></p>
     </div>
   </section>
@@ -994,7 +1011,7 @@ $("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").valu
 function cardInfo(){
   const b=BOOKS.find(x=>x.id===$("cardBook").value); if (!b){ $("cardInfo").textContent=""; return; }
   const n = Math.ceil(b.chars/(+$("cSize").value||20000));
-  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1+((window.CS && CS.readForm().lines.length) || 1))+" 次。第一次建议先拿一本短的试。";
+  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1+((window.CS && CS.calls(CS.readForm())) || 1))+" 次。第一次建议先拿一本短的试。";
 }
 $("cSize").oninput = $("cMax").oninput = cardInfo;
 
@@ -1065,7 +1082,7 @@ const S = {name:"", chunks:[], res:[], ents:null, card:null, skipped:0, running:
 const SKIP = new Set(["empty_completion","invalid_json"]);
 function log(t){ const e=$("cardLog"); e.textContent += (e.textContent?"\n":"") + new Date().toTimeString().slice(0,8)+" "+t; e.scrollTop=e.scrollHeight; }
 function setMsg(t, warn){ $("cardMsg").textContent=t; $("cardMsg").className="note"+(warn?" warn":""); }
-function total(){ return S.chunks.length + Math.ceil((S.ents?S.ents.length:(+$("cMax").value||60))/BATCH) + 1 + ((S.opts && S.opts.lines.length) || 1); }
+function total(){ return S.chunks.length + Math.ceil((S.ents?S.ents.length:(+$("cMax").value||60))/BATCH) + 1 + ((S.opts && CS.calls(S.opts)) || 1); }
 function progress(done){ $("cardBar").style.width = Math.min(100,Math.round(100*done/total()))+"%"; }
 function cardUi(){ $("cardGo").disabled=S.running; $("cardStop").hidden=!S.running; $("cardResume").hidden = S.running || !S.chunks.length || !!S.built; }
 const ask = async prompt => parseJson(await apiText(prompt));
@@ -1080,7 +1097,7 @@ async function cardStart(){
   const r = splitChunks(text, Math.max(5000, Math.min(60000, +$("cSize").value||20000)));
   const opts = CS.readForm(); const bad = CS.checkForm(opts); if (bad){ setMsg(bad, true); return; }
   Object.assign(S, {name:$("cardName").value.trim()||"未命名", chunks:r.chunks, res:new Array(r.chunks.length).fill(null), ents:null, card:null, skipped:0, stop:false, built:null,
-    opts, bookId:id, base:null, lineRes:[], styleRes:null, lib:null, want:""});
+    opts, bookId:id, base:null, ideas:null, plan:null, lineRes:[], styleRes:null, lib:null, want:""});
   log("全文 "+r.length.toLocaleString()+" 字，"+r.chapters+" 章，分成 "+r.chunks.length+" 块");
   cardRun();
 }
@@ -1130,7 +1147,9 @@ async function cardRun(){
     const lib = await CS.finishApi(S, hit, want, {ask, log, setMsg, tick: k => progress(before + k), blue: Math.max(0, Math.min(20, +$("cBlue").value||0))});
     S.built = {done:true};
     progress(total()); setMsg("完成，已存进下面的卡库。"); log("完成：《"+S.name+"》→ "+lib.card.name+"，开场白 "+lib.card.greetings.length+" 个，世界书 "+lib.entries.length+" 条");
-    if ($("csCard").hidden) CS.openCard(lib.id);      // 你正开着另一张卡在改的话就不打断，新卡在卡库里
+    if (lib.ideas && lib.ideas.length) setMsg("卡做好了，AI 想的 "+lib.ideas.length+" 个开场点子在卡的详情里，挑好再写。");
+    const ae = document.activeElement, typing = ae && $("csCard").contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName);
+    if ($("csCard").hidden || !typing) CS.openCard(lib.id);      // 你正在另一张卡里打字的话就不打断，新卡在卡库里
   }catch(e){
     const code = e && e.code;
     if (code==="invalid_json") setMsg("角色卡这一步返回的格式不对。点“继续”再试一次。", true);

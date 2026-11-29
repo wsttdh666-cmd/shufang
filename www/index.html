@@ -324,6 +324,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <label class="ckline"><input type="checkbox" id="csBlank" checked><span>再加一个空白开场白，留给我自己写</span></label>
     <label class="ckline"><input type="checkbox" id="csIndex" checked><span>第一页放一张开场目录（列出所有开场的标题和一句话）</span></label>
     <label for="csStyle">文风<select id="csStyle"></select></label>
+    <label for="csStyleSize">文风写多长（提炼时用）<select id="csStyleSize"><option value="short">短：约 1000–1500 token</option><option value="mid">中：约 3000 token</option><option value="long">长：约 6000 token</option></select></label>
     <label for="cardCover">封面图（可选，之后在卡库里也能换）<input type="file" id="cardCover" accept="image/*"></label>
     <p class="note warn" id="csWarn" hidden></p>
     <div id="csApiBox" style="display:flex;flex-direction:column;gap:10px">
@@ -368,7 +369,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   <section id="csCard" hidden></section>
   <section id="csStyles">
     <h2>文风库<small id="csStyleCount"></small></h2>
-    <p class="hint">存下各本书的文风，复制出来就是 &lt;writing_style&gt; 标签包着的一段，可以贴进酒馆预设，也可以在做卡时带进卡里。</p>
+    <p class="hint">存下各本书的文风，复制出来就是 &lt;writing_style&gt; 标签包着的一段，可以贴进酒馆预设，也可以在做卡时带进卡里。提炼多长，看上面“文风写多长”选的是哪一档。</p>
     <div class="row fill"><button class="small" id="csStyleApi">从选中的书提炼（接口）</button><button class="small" id="csStyleManual">从书提炼（手动）</button><button class="small" id="csStyleNew">空白新建</button></div>
     <div id="csStyleManualBox" hidden style="display:flex;flex-direction:column;gap:8px">
       <p class="hint">提示词已复制。发给 AI 并附上这本书的 TXT，它会回一整段 &lt;writing_style&gt;，原样粘回来：</p>

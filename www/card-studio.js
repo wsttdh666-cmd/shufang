@@ -56,7 +56,7 @@
   };
   const LEN = { short: "400 到 600 字", std: "800 到 1200 字", long: "1500 到 2500 字" };
   const BATCH_N = { short: 5, std: 3, long: 2 };          // 手动模式一次让 AI 写几个，太多它会写不完
-  let form = { mode: "api", type: "single", role: "oc", who: "", style: "", aiN: 10, aiHow: "write", focus: "", len: "std", blank: true, index: true, lines: [] };
+  let form = { mode: "api", type: "single", role: "oc", who: "", style: "", aiN: 10, aiHow: "write", focus: "", len: "std", styleSize: "short", blank: true, index: true, lines: [] };
   try {
     const f = JSON.parse(localStorage.getItem("sf:cs:form") || "null");
     if (f && typeof f === "object") { if (f.aiN == null) f.lines = []; form = Object.assign(form, f); if (!Array.isArray(form.lines)) form.lines = []; }   // 老版本默认带的那一条不要了
@@ -97,7 +97,7 @@
   function drawForm() {
     for (const b of $("csMode").children) b.setAttribute("aria-checked", String(b.dataset.v === form.mode));
     $("csType").value = form.type; $("csRole").value = form.role; $("csWho").value = form.who;
-    $("csAiN").value = form.aiN; $("csAiHow").value = form.aiHow; $("csFocus").value = form.focus; $("csLen").value = form.len;
+    $("csAiN").value = form.aiN; $("csAiHow").value = form.aiHow; $("csFocus").value = form.focus; $("csLen").value = form.len; $("csStyleSize").value = STYLE_SIZE[form.styleSize] ? form.styleSize : "short";
     $("csBlank").checked = !!form.blank; $("csIndex").checked = !!form.index;
     $("csWhoBox").hidden = form.role !== "replace";
     $("csApiBox").hidden = form.mode !== "api"; $("csApiBox").style.display = form.mode === "api" ? "flex" : "none";
@@ -113,7 +113,7 @@
     return {
       mode: form.mode, type: form.type, role: form.role, who: str(form.who), style: form.style, lines, char: str(($("cardChar") || {}).value),
       aiN: Math.max(0, Math.min(20, Math.round(+form.aiN) || 0)), aiHow: form.aiHow === "pick" ? "pick" : "write", focus: str(form.focus),
-      len: LEN[form.len] ? form.len : "std", blank: !!form.blank, index: !!form.index
+      len: LEN[form.len] ? form.len : "std", styleSize: STYLE_SIZE[form.styleSize] ? form.styleSize : "short", blank: !!form.blank, index: !!form.index
     };
   }
   function checkForm(o) {
@@ -140,54 +140,39 @@
 10. 前后一致：谁手里拿着什么、人在哪儿、是白天还是夜里，写了就别忘；数字要数对。
 11. 人设用平实的陈述句写事实和具体习惯，不堆形容词，不写「外表……内心……」「既……又……」这种套路对照。`;
 
-  const STYLE_SPEC = `为这本书写一份「文风预设」，给另一个写手（模型）照着写。它只管叙述怎么写，不管人物做什么、说什么。全文 2500 到 4500 字，每一条都要具体到换一本书就不成立；不写剧情，不出现书里的人名和地名。
+  // 文风预设分三档篇幅：短的省 token，长的把手法和禁令写细。只约束写法，不给内容设限
+  const STYLE_SIZE = { short: "800 到 1000 字，放进提示词里大约 1000 到 1500 token", mid: "2000 到 2400 字，大约 3000 token", long: "4000 到 4500 字，大约 6000 token" };
+  function styleSpec(size) {
+    const z = STYLE_SIZE[size] ? size : "short", S = z === "short", L = z === "long";
+    const sec = [];
+    sec.push(`<usage>\n${S ? "一两行" : "两到四行"}：这份预设只管叙述（感知、意象、节奏、语气）；术语和示例是工作用语，不进正文、不许搬用；和硬性规则冲突时听硬性规则。\n</usage>`);
+    if (!S) sec.push(`<register_baseline>\n${L ? "这本书的语言底子是哪一种（现代白话、半文半白、古风、翻译腔、口语网络腔之类），什么场合允许换档。列出和这个底子冲突、一出现就走样的词类和句式，点到具体的词。" : "两三行：语言底子是哪一种，什么场合允许换档，哪几类词和句式一出现就走样（点到具体的词）。"}\n</register_baseline>`);
+    sec.push(`<voice>\n${S ? "一段，一百五十字以内。这支笔的语言底子和口吻；离人物多近；看人看事往哪边偏；好笑时怎么笑，难过时怎么收。" : L ? "三到六段，写「这支笔」是个什么样的人：读过什么、见过什么，站在离人物多远的地方，看人看事往哪边偏，好笑时怎么笑，难过时怎么收，对死亡、爱和欲望这类大东西下手多重。写成对一个人的描述，不写成条目。最后一段说清它什么时候什么手法都不用，只把事情老老实实讲完。" : "两三段，写「这支笔」是个什么样的人：站在离人物多远的地方，看人看事往哪边偏，好笑时怎么笑，难过时怎么收，什么时候什么手法都不用。"}\n</voice>`);
+    sec.push(`<craft>\n${S ? "每组一到三句，写「它怎么做」：" : L ? "每组起一个短名，写清「它怎么做」和「它不是什么」（和容易混淆的写法划开界限），手法容易被用滥的给个上限。造象的每一种各配一个你新写的短例：" : "每组两到四句，写「它怎么做」，容易被用滥的给个上限："}
+【造象】这本书的比喻和观察往哪几处取材${S ? "" : "，三到七种"}；
+【偏移】它的笑点、反讽或伤感从哪几种错位里来；
+${S ? "" : "【用词】口语还是书面，爱用和不用的词类，时代与地域的规矩；\n"}【句法】默认的呼吸（长句还是短句，重音落在哪），段落有哪几种收法；
+【视距】镜头离人多远，哪些细节写，哪些不写；
+【对话】提示语和对话前后的叙述怎么配（台词说什么归人物管）；
+【亲密】用同一双眼睛写亲密戏和感情戏时看什么、句子怎么走。只描述写法，不设禁区，写到哪一步归剧情和别的规则管。
+</craft>`);
+    sec.push(`<tuning_forks>\n第一行：动笔前默读，只学方法和力度，不搬词句和物象。\n然后${S ? "三" : L ? "五到九" : "四到五"}条。每条先用【手法 + 手法】标出示范的是 craft 里的哪几样，再给一两句你自己新写的示范句；不引用、不改写原书的句子，不出现书里的人名地名，各条的场景、人物、物件互不相同。\n</tuning_forks>`);
+    sec.push(`<forbidden>\n${S ? "六到八" : L ? "十到十六" : "八到十"}条，编号，${S ? "每条一行，" : ""}点到具体的词或句式。只收两类写法上的毛病：这本书里见不到的写法；模型模仿它时最容易滑进去的毛病（替读者解释的收尾、空泛的情绪词、套路比喻、连着几个没分量的小动作，等等）。${S ? "" : "容易误伤的，补一句什么情况不算。"}\n</forbidden>`);
+    if (!S) sec.push(`<binding_sentence>\n${L ? "两小段。第一段用一样吃的、喝的或摸得着的东西说出这种文风的口感；第二段写一个场面：读它的时候，像是谁坐在对面，怎样讲一件事。" : "一小段：用一样吃的、喝的或摸得着的东西说出这种文风的口感。"}\n</binding_sentence>`);
+    if (L) sec.push(`<language_arbitration>\n四行收束：这份文风控制什么；不控制什么；和别的规则冲突时谁优先；没有例外。\n</language_arbitration>`);
+    return `为这本书写一份「文风预设」，给另一个写手（模型）照着写。
+篇幅：连标签在内 ${STYLE_SIZE[z]}，不要超。每一句都要具体到换一本书就不成立，放在哪本书上都对的话一句不留；不写剧情，不出现书里的人名和地名。
+它只描述和约束「怎么写」。不要给题材、尺度、亲密程度、人物能做什么和说什么设限；拿不准算不算在限制内容的，就不写。
 直接按下面的结构输出，标签原样保留，不要用 JSON，前后不要加解释：
 
 <writing_style>
 
 [给这种文风起个名字：两到四个字，用一个能让人尝到质感的物件或意象，不用书名和人名]
 
-<usage>
-三到五行。这份预设管什么（叙述、感知、意象、节奏、语气），不管什么（人物的行为和台词说什么）；预设里的术语只是工作语言，不进正文；示例只学手法，不许搬用词句、物象和句子的轮廓；它和别的硬性规则冲突时听谁的。
-</usage>
-
-<register_baseline>
-这本书的语言底子是哪一种（现代白话、半文半白、古风、翻译腔、口语网络腔之类），什么场合允许换档。列出和这个底子冲突、一出现就算走样的词类和句式，要点到具体的词。
-</register_baseline>
-
-<voice>
-三到六段，写「这支笔」是个什么样的人：读过什么、见过什么，站在离人物多远的地方，看人看事往哪边偏，好笑的时候怎么笑，难过的时候怎么收，对死亡、爱和欲望这类大东西下手多重。写成对一个人的描述，不写成条目。最后一段说清它什么时候什么手法都不用，只把事情老老实实讲完。
-</voice>
-
-<craft>
-把手法拆成几组，每组起一个短名，写清「它怎么做」和「它不是什么」（和容易混淆的写法划开界限），能给上限的给上限（比如一段至多一次）。至少覆盖：
-【造象】这本书最常用的三到七种看东西、打比方的方式，各自举一个你新写的短例；
-【偏移】它的幽默、反讽或伤感从哪几种错位里来；
-【用词】口语还是书面，爱用和不用的词类，时代与地域的规矩；
-【句法】默认的呼吸（长句还是短句，重音落在句首还是句尾），段落有哪几种收法，连着几段不能用同一种；
-【视距】镜头离人多远，哪些细节写，哪些细节不写；
-【对话】台词说什么归人物管，这里只写提示语和对话前后的叙述怎么配；
-【亲密】书里有感情戏或亲密戏时，用同一双眼睛怎么写。
-</craft>
-
-<tuning_forks>
-第一行写使用说明：动笔前默读，只继承方法和力度，不继承词语和物象，方法也不要铺满全篇。
-然后给五到九条。每条先用【手法 + 手法】标出它示范的是 craft 里的哪几样，下面是一两句你自己新写的示范句。示范句不许引用或改写原书的句子，不出现书里的人名地名，各条的场景、人物、物件互不相同。
-</tuning_forks>
-
-<forbidden>
-十到十八条，编号。两类都要有：这本书里见不到的写法；模型模仿这种文风时最容易滑进去的毛病（替读者解释的收尾、空泛的情绪词、套路比喻、连着几个没分量的小动作，等等）。每条点到具体的词或句式；容易误伤的，补一句什么情况不算。
-</forbidden>
-
-<binding_sentence>
-两小段。第一段用一样吃的、喝的或摸得着的东西说出这种文风的口感。第二段写一个场面：读它的时候，像是谁坐在对面，怎样讲一件事。
-</binding_sentence>
-
-<language_arbitration>
-四行收束：这份文风控制什么；不控制什么；和别的规则冲突时谁优先；没有例外。
-</language_arbitration>
+${sec.join("\n\n")}
 
 </writing_style>`;
+  }
 
   // 从模型的回复里取出文风：认 <writing_style> 整块，也认老式的 JSON；顺手取出它起的名字
   function pickStyle(raw) {
@@ -417,16 +402,16 @@ ${material}
 
 只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"greeting":"开场白正文","teaser":"一句钩子","entries":[{"title":"此刻的处境","content":"……"}]}`;
   }
-  function stylePrompt(book, excerpts) {
-    return `下面是小说《${book}》里抽出来的几段原文。${STYLE_SPEC}
+  function stylePrompt(book, excerpts, size) {
+    return `下面是小说《${book}》里抽出来的几段原文。${styleSpec(size)}
 
 原文片段：
 ${excerpts.map((x, i) => "【片段 " + (i + 1) + "】\n" + x).join("\n\n")}`;
   }
-  function manualStylePrompt(book, cont) {
+  function manualStylePrompt(book, cont, size) {
     return `${cont ? "我们接着做小说《" + book + "》的酒馆角色卡（小说文本在这个对话前面；要是新开的对话，我会把 TXT 一起发给你）。现在单独做一件事：" : "我上传了小说《" + book + "》的文本（见附件）。请通读后做一件事："}
 
-${STYLE_SPEC}`;
+${styleSpec(size)}`;
   }
   // 手动第一步：基础设定 + 世界书 +（文风）+ 开场点子。开场白正文放到第二步分批写，免得一次写不完
   function manualPrompt(o, book, fullText) {
@@ -505,7 +490,7 @@ ${ideaSpec(o, n, have)}
   function makeLib(o, book, bookMeta, base, written, ideas, lore, style) {
     const lib = {
       id: newId("c"), created: Date.now(), book, bookId: (bookMeta && bookMeta.id) || "", src: (bookMeta && bookMeta.platform) || "", mode: o.mode,
-      opts: { type: o.type, role: o.role, who: o.who, char: o.char, len: o.len, focus: o.focus, index: !!o.index, jump: true, personaInBook: true },
+      opts: { type: o.type, role: o.role, who: o.who, char: o.char, len: o.len, focus: o.focus, styleSize: o.styleSize || "short", index: !!o.index, jump: true, personaInBook: true },
       card: {
         name: str(base.char_name) || o.char || book, description: str(base.description), personality: str(base.personality), scenario: str(base.scenario),
         mes_example: str(base.mes_example), persona: personaText(base.user_persona), tags: arr(base.tags).map(String).slice(0, 8), greetings: []
@@ -519,7 +504,7 @@ ${ideaSpec(o, n, have)}
     return lib;
   }
   function nextStep(lib) {
-    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true), say: "这一步提炼文风。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" };
+    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true, lib.opts.styleSize), say: "这一步提炼文风。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" };
     const ps = arr(lib.ideas).filter(d => d.picked !== false); if (!ps.length) return null;
     const batch = ps.slice(0, BATCH_N[lib.opts.len] || 3);
     return { kind: "write", text: manualWritePrompt(lib, batch), say: "这一批写 " + batch.length + " 个开场白：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") };
@@ -569,7 +554,7 @@ ${ideaSpec(o, n, have)}
         const ex = idx.map(i => { const c = S.chunks[i]; const a = Math.max(0, Math.floor(c.length / 2) - 1100); return c.slice(a, a + 2200); });
         let ps = { name: "", text: "" };
         // 只有「模型没回内容」才跳过文风；密钥、网络这类错照常停下，点“继续”能接着来
-        try { ps = pickStyle(await apiText(stylePrompt(S.name, ex), undefined, 0.7)); } catch (e) { if (!(e && e.code === "empty_completion")) throw e; }
+        try { ps = pickStyle(await apiText(stylePrompt(S.name, ex, o.styleSize), undefined, 0.7)); } catch (e) { if (!(e && e.code === "empty_completion")) throw e; }
         if (ps.text.length < 200) { h.log("文风这一步模型没给出像样的内容，这张卡先不带文风，可以之后到文风库里再提炼"); ps = { name: "", text: "" }; }
         S.styleRes = ps.text; S.styleName = styleName(ps.name, S.name);
         if (S.styleRes) await styleUpsert(S.styleName, S.name, S.styleRes);
@@ -1172,6 +1157,7 @@ ${ideaSpec(o, n, have)}
     $("csAiHow").onchange = () => { form.aiHow = $("csAiHow").value; saveForm(); info(); };
     $("csFocus").oninput = () => { form.focus = $("csFocus").value; saveForm(); };
     $("csLen").onchange = () => { form.len = $("csLen").value; saveForm(); };
+    $("csStyleSize").onchange = () => { form.styleSize = $("csStyleSize").value; saveForm(); };
     $("csBlank").onchange = () => { form.blank = $("csBlank").checked; saveForm(); drawForm(); };
     $("csIndex").onchange = () => { form.index = $("csIndex").checked; saveForm(); };
     $("cardChar").addEventListener("input", drawForm);
@@ -1212,7 +1198,7 @@ ${ideaSpec(o, n, have)}
     $("csStyleNew").onclick = async () => { await stylePut({ id: newId("s"), created: Date.now(), name: "新文风", book: "", text: "" }); await drawStyles(); drawStyleSelect(); const d = $("csStyleList").querySelector("details"); if (d) d.open = true; };
     $("csStyleManual").onclick = async () => {
       if (!curBook()) { styleMsg("先在最上面选一本书。"); return; }
-      const ok = await copyText(manualStylePrompt(bookName()));
+      const ok = await copyText(manualStylePrompt(bookName(), false, form.styleSize));
       $("csStyleManualBox").hidden = false; $("csStyleManualBox").style.display = "flex";
       styleMsg(ok ? "" : "复制失败，可能是系统不让。");
     };
@@ -1230,7 +1216,7 @@ ${ideaSpec(o, n, have)}
       try {
         const text = String(await bookText(b.id) || ""); if (text.length < 2000) throw new Error("这本书太短了，提炼不出文风。");
         const ex = [0.05, 0.25, 0.5, 0.7, 0.9].map(f => { const a = Math.floor(text.length * f); const nl = text.indexOf("\n", a); return text.slice(nl > 0 ? nl : a, (nl > 0 ? nl : a) + 2200); });
-        const ps = pickStyle(await apiText(stylePrompt(bookName(), ex), undefined, 0.7));
+        const ps = pickStyle(await apiText(stylePrompt(bookName(), ex, form.styleSize), undefined, 0.7));
         if (ps.text.length < 200) throw new Error("模型没给出像样的内容，再试一次。");
         await styleUpsert(styleName(ps.name, bookName()), bookName(), ps.text);
         styleMsg("已存进文风库。"); await drawStyles(); drawStyleSelect();

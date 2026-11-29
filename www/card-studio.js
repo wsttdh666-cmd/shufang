@@ -496,10 +496,10 @@ ${ideaSpec(o, n, have)}
     return lib;
   }
   function nextStep(lib) {
-    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true, lib.opts.styleSize), say: "这一步提炼文风。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" };
+    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true, lib.opts.styleSize), say: "现在是第 2 步，提炼文风。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" };
     const ps = arr(lib.ideas).filter(d => d.picked !== false); if (!ps.length) return null;
     const batch = ps.slice(0, BATCH_N[lib.opts.len] || 3);
-    return { kind: "write", text: manualWritePrompt(lib, batch), say: "这一批写 " + batch.length + " 个开场白：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") };
+    return { kind: "write", text: manualWritePrompt(lib, batch), say: "现在是第 3 步，写开场白，这一批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") };
   }
   const matFromLib = lib => lib.entries.filter(e => e.line == null).slice(0, 40).map(e => e.content.slice(0, 300)).join("\n");
 
@@ -875,6 +875,15 @@ ${ideaSpec(o, n, have)}
     clr.onclick = async () => { await kvDel(K_IMG + id); thumb(img, id, lib.card.name, "card"); drawLib(); };
     const r0 = el("div", "row"); r0.append(chg, clr, pick);
     bd.append(field("名字", lib.card.name, 0, v => { lib.card.name = v.trim() || lib.card.name; }), r0, imsg); top.append(img, bd); box.append(top);
+    // 制作步骤：竖着排 1234，每一步写清干什么、做到哪了，各有各的“复制提示词”，可以回头重做
+    const stepSec = el("div", "steps"); box.append(stepSec);
+    const mkStep = (no, title, state, desc) => {
+      const d = el("div", "step " + state), n = el("div", "no", state === "done" ? "✓" : String(no)), b = el("div", "bd");
+      n.setAttribute("aria-hidden", "true");
+      b.append(el("div", "t", "第 " + no + " 步　" + title + (state === "done" ? "（已完成）" : state === "now" ? "（现在做这步）" : state === "skip" ? "（没做）" : "")));
+      if (desc) b.append(el("div", "s", desc));
+      d.append(n, b); return { d, b };
+    };
 
     const baseBox = el("details"), bsum = el("summary", null, "基础设定（描述、性格、背景、示例对话、标签）"); baseBox.dataset.k = "base";
     baseBox.append(bsum,
@@ -896,7 +905,7 @@ ${ideaSpec(o, n, have)}
       pbx.onchange = () => { lib.opts.personaInBook = pbx.checked; save(); };
       pbl.append(pbx, el("span", null, "导出时把它放进世界书（蓝灯），不用再手动贴到 User 设定里"));
       const rp = el("button", "small", "复制提示词：让 AI 重写人设和经历");
-      rp.onclick = async () => { rp.textContent = (await copyText(manualPersonaPrompt(lib))) ? "已复制，发给 AI，把回复粘到下面“开场点子”那里的粘贴框" : "复制失败"; setTimeout(() => { rp.textContent = "复制提示词：让 AI 重写人设和经历"; }, 4000); };
+      rp.onclick = async () => { rp.textContent = (await copyText(manualPersonaPrompt(lib))) ? "已复制，发给 AI，把回复粘到上面“制作步骤”里的粘贴框" : "复制失败"; setTimeout(() => { rp.textContent = "复制提示词：让 AI 重写人设和经历"; }, 4000); };
       prow.append(rp);
       box.append(pf, prow, pbl);
       if (!Array.isArray(lib.history)) lib.history = [];
@@ -968,10 +977,17 @@ ${ideaSpec(o, n, have)}
     gRow.append(addG); box.append(gRow, ixl, jl);
 
     /* ── 点子工坊：AI 想的、还没写的开场 ── */
-    const wh = el("h2", null, "开场点子（" + lib.ideas.length + " 个待写）"); box.append(wh);
+    const wh = el("h2", null, "制作步骤"); stepSec.append(wh);
     const wmsg = el("p", "note", note || ""); wmsg.hidden = !note; wmsg.setAttribute("role", "status");
     const say = t => { wmsg.hidden = !t; wmsg.textContent = t || ""; };
-    box.append(wmsg);
+    stepSec.append(wmsg);
+    const pickedN = lib.ideas.filter(d0 => d0.picked !== false).length, realW = lib.card.greetings.filter(g => g.kind !== "blank" && str(g.text)).length;
+    const st2 = lib.todoStyle ? "now" : lib.style ? "done" : "skip", st3 = lib.todoStyle ? "todo" : lib.ideas.length ? "now" : realW ? "done" : "todo";
+    const s1 = mkStep(1, "定大纲", "done", "角色卡的基础设定、世界书 " + lib.entries.length + " 条" + (lib.card.persona ? "、User 人设" + (arr(lib.history).length ? "和 " + lib.history.length + " 段原著经历" : "") : "") + "、开场点子。要重做这一步，回到最上面重新复制提示词。");
+    const s2 = mkStep(2, "提炼文风", st2, lib.style ? "现在带的文风：" + lib.style.name + "。想换一版可以重新提炼。" : lib.todoStyle ? "让 AI 把这本书的写法提炼成一份文风预设，后面写开场白时照着它写。" : "这张卡没带文风。想要的话可以现在提炼。");
+    const s3 = mkStep(3, "写开场白", st3, "已经写好 " + realW + " 个；勾着还没写的 " + pickedN + " 个；没勾的点子 " + (lib.ideas.length - pickedN) + " 个。勾上想要的点子，分批让 AI 写成正文。");
+    const s4 = mkStep(4, "导出", (st2 !== "now" && st3 === "done") ? "now" : "todo", "存成 PNG 卡或 JSON 卡，导进酒馆。点子没写成正文的不会进卡里。");
+    stepSec.append(s1.d, s2.d, s3.d, s4.d);
     const ib = el("div", "list"), cks = [];
     lib.ideas.forEach((d0, i) => {
       const r = el("div", "csidea"), ck = el("input"), bd2 = el("div", "bd"), rm = el("button", "small", "删");
@@ -986,22 +1002,30 @@ ${ideaSpec(o, n, have)}
       r.append(ck, bd2, rm); ib.append(r);
     });
     if (!lib.ideas.length) ib.append(el("p", "hint", "没有待写的点子。可以让 AI 再想一批，或者自己加。"));
-    box.append(ib);
+    s3.b.append(ib);
     const picked = () => lib.ideas.filter(d0 => d0.picked !== false);
     const per = BATCH_N[lib.opts.len] || 4;
     const w1 = el("div", "row fill"), w2 = el("div", "row fill"), w3 = el("div", "row fill");
-    const bWriteApi = el("button", "primary", "接口写勾选的"), bWriteCopy = el("button", null, "复制下一步提示词");
+    const bWriteApi = el("button", "primary", "接口写勾选的"), bWriteCopy = el("button", null, "复制这步提示词");
     const bIdeaApi = el("button", "small", "接口再想 10 个"), bIdeaCopy = el("button", "small", "复制提示词再想");
     const bAll = el("button", "small", "全选 / 全不选"), bOwn = el("button", "small", "＋ 自己加一个点子");
-    bAll.hidden = !lib.ideas.length; bWriteApi.hidden = !lib.ideas.length; bWriteCopy.hidden = !lib.ideas.length && !lib.todoStyle;
-    if (lib.todoStyle) {
-      const sk = el("button", "small", "不提炼文风了"); sk.onclick = async () => { sk.disabled = true; lib.todoStyle = false; await redraw(); }; w3.append(sk);
-    }
+    bAll.hidden = !lib.ideas.length; bWriteApi.hidden = !lib.ideas.length; bWriteCopy.hidden = !lib.ideas.length;
+    // 第 2 步的按钮：选篇幅、复制提示词（做过了也能再来一次）、跳过
+    const zs = el("select"); zs.setAttribute("aria-label", "文风写多长");
+    add2(zs, "short", "短：约 1000–1500 token"); add2(zs, "mid", "中：约 3000 token"); add2(zs, "long", "长：约 6000 token");
+    zs.value = STYLE_SIZE[lib.opts.styleSize] ? lib.opts.styleSize : "short"; zs.onchange = () => { lib.opts.styleSize = zs.value; save(); };
+    const sr2 = el("div", "row fill"), b2 = el("button", lib.todoStyle ? "primary" : null, lib.style ? "复制提示词：重新提炼" : "复制这步提示词");
+    b2.onclick = async () => { say((await copyText(manualStylePrompt(lib.book, true, lib.opts.styleSize))) ? "已复制第 2 步（提炼文风）的提示词。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" : "复制失败，可能是系统不让。"); };
+    sr2.append(b2);
+    if (lib.todoStyle) { const sk = el("button", null, "跳过这一步"); sk.onclick = async () => { sk.disabled = true; lib.todoStyle = false; await redraw("第 2 步跳过了，这张卡先不带文风，之后随时可以回来提炼。"); }; sr2.append(sk); }
+    s2.b.append(zs, sr2);
+    const b4 = el("button", "small", "去导出"); b4.onclick = () => { const h2 = [...box.querySelectorAll("h2")].find(x => x.textContent === "导出"); if (h2) h2.scrollIntoView({ block: "start" }); };
+    s4.b.append(b4);
     w1.append(bWriteApi, bWriteCopy); w2.append(bIdeaApi, bIdeaCopy); w3.append(bAll, bOwn);
     bAll.onclick = () => { const on = picked().length < lib.ideas.length; lib.ideas.forEach((d0, k) => { d0.picked = on; cks[k].checked = on; }); save(); };
     const needKey = () => { const p = prof(); if (!p || !p.api_base || !p.api_key || !p.model) { say(ERR.nokey || "先到“密钥”里填好模型接口，或者用“复制提示词”的办法。"); return false; } return true; };
     const getMat = async () => { let m = ""; try { m = await kvGet(K_MAT + id); } catch (e) { } return (typeof m === "string" && m) || matFromLib(lib); };
-    const lock = on => { for (const c of box.children) if (c !== head && c !== wmsg) c.inert = on; };
+    const lock = on => { for (const c of box.children) if (c !== head && c !== stepSec) c.inert = on; for (const c of stepSec.children) if (c !== wmsg && c !== wh) c.inert = on; };
     bWriteApi.onclick = async () => {
       const ps = picked(); if (!ps.length) { say("先勾上要写的点子。"); return; }
       if (!needKey()) return;
@@ -1024,8 +1048,9 @@ ${ideaSpec(o, n, have)}
       if (box.dataset.id === id && !box.hidden) await openCard(id, true, err ? (done ? "写好了 " + done + " 个，" : "") + "后面的没成：" + errText(err) + " 再点一次接着写。" : "写好了 " + done + " 个开场白，在上面。");
     };
     bWriteCopy.onclick = async () => {
-      const nx = nextStep(lib); if (!nx) { say("先勾上要写的点子。"); return; }
-      say((await copyText(nx.text)) ? "已复制。" + nx.say : "复制失败，可能是系统不让。");
+      const ps = lib.ideas.filter(d0 => d0.picked !== false); if (!ps.length) { say("先在上面勾上要写的点子。"); return; }
+      const batch = ps.slice(0, BATCH_N[lib.opts.len] || 3);
+      say((await copyText(manualWritePrompt(lib, batch))) ? "已复制第 3 步的提示词，这一批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") : "复制失败，可能是系统不让。");
     };
     bIdeaApi.onclick = async () => {
       if (!needKey()) return;
@@ -1056,7 +1081,7 @@ ${ideaSpec(o, n, have)}
     };
     ownBox.append(on, ok2, ot, oadd);
     bOwn.onclick = () => { const show = ownBox.hidden; ownBox.hidden = !show; ownBox.style.display = show ? "flex" : "none"; if (show) on.focus(); };
-    const pl = el("label", null, "把 AI 的回复粘到这里（写好的开场白、新想的点子，都认）"), pt = el("textarea"), pb = el("button", "primary small", "粘好了，收进卡里");
+    const pl = el("label", null, "把 AI 的回复粘到这里（第 2 步的文风、第 3 步的开场白、新想的点子、重写的人设，都认，会自动放到对应的地方）"), pt = el("textarea"), pb = el("button", "primary small", "粘好了，收进卡里");
     pt.rows = 4; pt.placeholder = "整段粘进来就行"; pl.append(pt);
     pb.onclick = async () => {
       const raw = pt.value; if (!raw.trim()) { say("先把 AI 的回复粘进来。"); return; }
@@ -1082,14 +1107,15 @@ ${ideaSpec(o, n, have)}
         if (n) msgs.push("收下了 " + n + " 个开场白。");
         if (ideas.length) msgs.push("加了 " + ideas.length + " 个新点子，勾上想要的再写。");
         const nx = nextStep(lib);
-        if (nx) msgs.push((await copyText(nx.text)) ? "下一步的提示词已经复制好了：" + nx.say : "点「复制下一步提示词」继续。");
-        else if (lib.ideas.length) msgs.push("下面还有 " + lib.ideas.length + " 个点子没勾。勾上想要的，再点「复制下一步提示词」。");
+        if (nx) msgs.push((await copyText(nx.text)) ? "下一步的提示词已经复制好了：" + nx.say : "在上面那一步里点「复制这步提示词」继续。");
+        else if (lib.ideas.length) msgs.push("下面还有 " + lib.ideas.length + " 个点子没勾。在第 3 步里勾上想要的，再点「复制这步提示词」。");
         else if (n) msgs.push("都写完了，可以到下面导出。");
         await redraw(msgs.join(""));
         if (gotStyle) { drawStyles(); drawStyleSelect(); }
       } catch (e) { say(errText(e)); }
     };
-    box.append(w1, w2, w3, ownBox, pl, pb);
+    s3.b.append(w1, w2, w3, ownBox);
+    stepSec.append(pl, pb);
 
     /* ── 世界书 ── */
     const st = build(lib, null).stat;
@@ -1151,7 +1177,7 @@ ${ideaSpec(o, n, have)}
     box.append(el("p", "hint", "PNG 卡里已经带着开场白和世界书，酒馆里直接导入这一张图就行；导入时会问要不要导入内嵌的世界书，选是。JSON 卡内容一样，只是没有图。在这里改过之后要重新导出、重新导入才生效。"));
     if (busy === id) { lock(true); say(note || "这张卡正在用接口写东西，写完会自动刷新。"); }
     if (keep) { for (const d of box.querySelectorAll("details[data-k]")) if (wasOpen.has(d.dataset.k)) d.open = true; window.scrollTo(0, y); }
-    else if (note) wh.scrollIntoView({ block: "start" });
+    else if (note) stepSec.scrollIntoView({ block: "start" });
     else box.scrollIntoView({ block: "start" });
   }
   function add2(sel, v, t) { const o = el("option", null, t); o.value = v; sel.append(o); }
@@ -1221,7 +1247,7 @@ ${ideaSpec(o, n, have)}
         const nx = nextStep(lib), copied = nx ? await copyText(nx.text) : false;
         manualMsg("第一步好了：" + lib.card.name + " 已存进卡库，世界书 " + lib.entries.length + " 条" + (added ? "，开场白 " + added + " 个" : "") + (n ? "，开场点子 " + n + " 个" : "") + "。" + (nx || n ? "还没完，接着看下面打开的卡。" : ""));
         await drawLib(); await drawStyles(); await drawStyleSelect();
-        openCard(lib.id, false, nx ? "下一步" + (copied ? "的提示词已经复制好了。" : "：点「复制下一步提示词」。") + nx.say + "点子现在还只是点子，写成正文之后才会出现在导出的卡里。" : n ? "下一步：在下面的点子里勾上想要的，再点「复制下一步提示词」，发给 AI 把它们写成正文。写成正文之后才会出现在导出的卡里。" : "");
+        openCard(lib.id, false, nx ? "下一步" + (copied ? "的提示词已经复制好了。" : "：在那一步里点「复制这步提示词」。") + nx.say + "点子现在还只是点子，写成正文之后才会出现在导出的卡里。" : n ? "现在是第 3 步：在点子里勾上想要的，再点「复制这步提示词」，发给 AI 把它们写成正文。写成正文之后才会出现在导出的卡里。" : "");
       } catch (e) { manualMsg(errText(e)); }
     };
 

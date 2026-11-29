@@ -148,6 +148,16 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 .csidea input[type=checkbox]{width:22px;height:22px;flex:none;min-height:0;margin-top:2px}
 .csidea .bd{flex:1;min-width:0}
 #csCard [inert]{opacity:.5}
+.steps{display:flex;flex-direction:column;gap:10px}
+.step{display:flex;gap:12px;position:relative;padding-bottom:8px}
+.step:not(:last-of-type)::before{content:"";position:absolute;left:14px;top:32px;bottom:-6px;width:2px;background:var(--line)}
+.step .no{flex:none;width:30px;height:30px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--mute);background:var(--card,transparent)}
+.step.now .no{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.step.done .no{border-color:var(--ok);color:var(--ok)}
+.step .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.step .t{font-weight:700}
+.step.todo .t,.step.skip .t{color:var(--mute)}
+.step .s{color:var(--mute);font-size:13px;line-height:1.55}
 .csidea .tz{color:var(--mute);font-size:13px;line-height:1.5}
 #csCard details>summary{padding:8px 0;font-size:14px}
 #csCard details[open]{display:flex;flex-direction:column;gap:8px;padding-bottom:10px}
@@ -340,7 +350,12 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <div class="row fill"><button class="primary" id="cardGo">开始生成</button></div>
     </div>
     <div id="csManualBox" hidden style="display:flex;flex-direction:column;gap:10px">
-      <p class="hint">分几步走，免得 AI 一次写不完，每一步粘回来之后，下一步的提示词会自动复制好。第一步：点下面复制提示词，发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT），把回复整段粘回下面，得到设定、世界书和一批开场点子。之后在同一个对话里接着做：提炼文风（选了才有），再分批把点子写成开场白。点子写成正文之前，导出的卡里只有空白开场。</p>
+      <div class="steps">
+        <div class="step now"><div class="no" aria-hidden="true">1</div><div class="bd"><div class="t">第 1 步　定大纲（现在做这步）</div><div class="s">点下面“复制提示词”，连同这本书的 TXT 一起发给 Claude、GPT 或 DeepSeek（书架上点这本书的“存到手机”或“发送”能拿到 TXT）。把它的回复整段粘到下面，得到角色卡的基础设定、世界书、User 人设和经历、一批开场点子。</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">2</div><div class="bd"><div class="t">第 2 步　提炼文风</div><div class="s">文风选了“顺便提炼”才有。在同一个对话里让 AI 写一份文风预设。</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">3</div><div class="bd"><div class="t">第 3 步　写开场白</div><div class="s">勾上想要的点子，分批让 AI 写成正文。点子写成正文之前，卡里只有空白开场。</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">4</div><div class="bd"><div class="t">第 4 步　导出</div><div class="s">后三步在下面打开的卡里做：每一步有自己的“复制提示词”，做到哪一步一眼能看到，也可以回头重做。</div></div></div>
+      </div>
       <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>复制提示词＋全文</button></div>
       <label for="csPaste">把 AI 的回复粘到这里<textarea id="csPaste" rows="6" placeholder="整段粘进来就行，前后多几句话也没关系"></textarea></label>
       <div class="row fill"><button class="primary" id="csParse">粘好了，存进卡库</button></div>

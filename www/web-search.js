@@ -974,9 +974,9 @@
     let panDone = false;
     const status = () => {
       $("searchMsg").textContent = "在线站点 " + webResults.length + " 个 · 网盘 "
-        + (!panDone ? "搜索中…" : PAN.err ? "没搜成（" + PAN.err + "）" : panCount() + " 条") + "。";
+        + (PAN.err ? "没搜成（" + PAN.err + "）" : panCount() ? panCount() + " 条" + (panDone ? "" : "，还在搜") : panDone ? "0 条" : "搜索中…") + "。";
     };
-    panStatus = () => { if (panDone) { status(); applyFilter(); } };
+    panStatus = () => { status(); applyFilter(); };          // 网盘那边哪个来源先回来就先显示，不等全部
 
     // 网盘搜索：index.html 的 doSearch 会自己把结果渲染到 panBox（慢，不阻塞在线结果）
     const panP = Promise.resolve()

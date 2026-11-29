@@ -1075,18 +1075,51 @@ for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
 };
 
 /* ---------- 搜书 ---------- */
-// 网盘搜索服务不是一个固定的库：每次都是现去问几十个来源，几秒内谁先回来就给谁，其余的在后台接着搜、搜到了存一小时。
-// 所以同一个词前后两次回来的东西会不一样。这里做三件事把它稳住：隔几秒再问两次把后到的并进来；
-// 把这个词搜到过的结果记七天，下次一并列出；服务这次给了多少条、有没有连上，照实写出来。
+// 聚合搜索服务（PanSou）不是一个固定的库：每次都是现去问几十个来源，几秒内谁先回来就给谁，其余的在后台接着搜、搜到了存一小时。
+// 所以同一个词前后两次回来的东西会不一样，忙的时候干脆什么都不给。所以网盘搜索以直连影盘社为主，它只当补充：
+// 隔几秒再问两次把后到的并进来；搜到过的结果按关键词记七天；每个来源这次给了多少条、有没有连上，照实写出来。
 async function panFetch(base, kw){
-  const r = await http(base+"/api/search?res=merge&kw="+encodeURIComponent(kw), {timeout:60000, headers: CFG.pansou_token ? {Authorization:"Bearer "+CFG.pansou_token} : {}});
+  const r = await http(base+"/api/search?res=merge&kw="+encodeURIComponent(kw), {timeout:30000, headers: CFG.pansou_token ? {Authorization:"Bearer "+CFG.pansou_token} : {}});
   if (r.status===401 || r.status===403) throw new Error("这个搜索服务要口令。到“密钥”里填口令，或换一个服务地址。");
   if (r.status < 200 || r.status >= 300 || typeof r.data !== "object" || !r.data) throw new Error("搜索服务出错了（HTTP "+r.status+"）。");
+  if (r.data.code != null && r.data.code !== 0 && r.data.code !== 200) throw new Error("搜索服务报错（"+String(r.data.message||r.data.msg||r.data.code).slice(0,40)+"）");
   const body = (r.data.data && typeof r.data.data === "object") ? r.data.data : r.data, merged = body.merged_by_type || {}, items=[];
   for (const type in merged) for (const l of (merged[type]||[])){
     if (!l || !/^(https?:\/\/|magnet:|ed2k:)/.test(String(l.url||""))) continue;
     const date = String(l.datetime||"").slice(0,10);
     items.push({type, url:String(l.url), password:String(l.password||""), note:String(l.note||"").trim().slice(0,200), date: /^0001/.test(date) ? "" : date});
+  }
+  return items;
+}
+// 影盘社（melost.cn）：一个网盘分享的索引站，是个固定的库，同一个词每次搜出来一样。聚合服务里小说类的结果基本都出自它，
+// 所以 App 自己直接去问它，不用等聚合服务有没有空。请求的写法照 PanSou 开源代码里的 melost 插件。
+const MELOST_TYPE = {BDY:"baidu", BAIDU:"baidu", ALY:"aliyun", ALIYUN:"aliyun", QUARK:"quark", TIANYI:"tianyi", UC:"uc", CAIYUN:"mobile", MOBILE:"mobile", "115":"115", XUNLEI:"xunlei", "123":"123", "123PAN":"123", PIKPAK:"pikpak"};
+function panTypeOf(url){
+  const u = String(url||"").toLowerCase();
+  return /pan\.quark\.cn/.test(u) ? "quark" : /pan\.baidu\.com/.test(u) ? "baidu" : /drive\.uc\.cn/.test(u) ? "uc" : /(aliyundrive|alipan)\.com/.test(u) ? "aliyun" : /xunlei\.com/.test(u) ? "xunlei"
+    : /cloud\.189\.cn/.test(u) ? "tianyi" : /(caiyun\.139|yun\.139)\.com/.test(u) ? "mobile" : /115(cdn)?\.com|anxia\.com/.test(u) ? "115" : /123(pan|684|865|912|592)\.(com|cn)/.test(u) ? "123" : /mypikpak\.com/.test(u) ? "pikpak" : "others";
+}
+const stripTags = v => { const d = document.createElement("textarea"); d.innerHTML = String(v||"").replace(/<[^>]+>/g, ""); return d.value.replace(/\s+/g, " ").trim(); };
+async function melostPage(kw, page){
+  const r = await http("https://www.melost.cn/v1/search/disk", {method:"POST", timeout:25000,
+    headers:{Accept:"application/json, text/plain, */*", "Accept-Language":"zh-CN,zh;q=0.9,en;q=0.8", Origin:"https://www.melost.cn", Referer:"https://www.melost.cn/search",
+      "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"},
+    json:{page, q:kw, user:"", exact:false, user_distinct:false, format:[], share_time:"", share_year:"", size:30, order:"", type:"", search_ticket:"", exclude_user:[],
+      adv_params:{wechat_pwd:"", search_code:"", platform:"pc", fp_data:"", automated:"0"}}});
+  if (r.status !== 200 || typeof r.data !== "object" || !r.data) throw new Error("HTTP "+r.status);
+  if (r.data.code !== 200) throw new Error(String(r.data.msg||r.data.code).slice(0,40));
+  return (r.data.data && Array.isArray(r.data.data.list)) ? r.data.data.list : [];
+}
+async function melostFetch(kw){
+  const rs = await Promise.allSettled([1,2,3].map(n => melostPage(kw, n)));
+  const ok = rs.filter(x => x.status==="fulfilled");
+  if (!ok.length) throw rs[0].reason;
+  const items = [];
+  for (const x of ok) for (const it of x.value){
+    const url = String((it && it.link) || "").trim(); if (!/^https?:\/\//.test(url)) continue;
+    const date = String(it.shared_time||"").slice(0,10);
+    items.push({type: MELOST_TYPE[String(it.disk_type||"").toUpperCase().trim()] || panTypeOf(url), url, password:String(it.disk_pass||"").trim(),
+      note: stripTags(it.disk_name).slice(0,200), files: stripTags(it.files).slice(0,300), date: /^\d{4}-\d\d-\d\d$/.test(date) ? date : ""});
   }
   return items;
 }
@@ -1105,7 +1138,7 @@ function panRank(kw, items){
   // 搜索服务什么资源都收(大多是影视), 而且会返回标题里根本没有关键词的东西, 所以这里自己再筛一遍并按相关度排
   const toks = kw.toLowerCase().split(/\s+/).filter(Boolean), order = {quark:0, baidu:1};
   for (const it of items){ const n = it.note.toLowerCase();
-    it.hit = toks.every(t => n.includes(t)); it.video = VIDEO.test(it.note); it.book = BOOKISH.test(it.note);
+    it.hit = toks.every(t => n.includes(t)); it.video = VIDEO.test(it.note); it.book = BOOKISH.test(it.note) || /\.(txt|epub|mobi|azw3)\b/i.test(it.files||"");
     it.score = (it.hit?4:0) + (it.book?2:0) - (it.video?3:0); }
   items.sort((a,b)=> (b.score-a.score) || ((order[a.type]??5)-(order[b.type]??5)) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   PAN.good = items.filter(it => it.hit && (!it.video || it.book)).slice(0,200);
@@ -1114,40 +1147,46 @@ function panRank(kw, items){
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function doSearch(){
   const kw=$("kw").value.trim(); if (!kw){ $("searchMsg").textContent="先输入书名或作者。"; return; }
-  const base=CFG.pansou.replace(/\/+$/,""); if (!base){ $("searchMsg").textContent="还没填网盘搜索服务的地址，到“密钥”里填。"; return; }
-  const tok = ++PAN.tok, map = new Map(), now = Date.now(); let fresh = 0, err = "";
+  const base=CFG.pansou.replace(/\/+$/,"");
+  const tok = ++PAN.tok, map = new Map(), now = Date.now(), live = () => tok === PAN.tok;
+  const src = {m:{name:"影盘社", n:0, urls:new Set(), st:"wait"}, s:{name:"聚合搜索", n:0, urls:new Set(), st: base ? "wait" : "off"}};
   PAN.err = ""; PAN.note = ""; PAN.good = []; PAN.rest = []; PAN.all = false;
-  $("doSearch").disabled=true; $("panBox").hidden=true; $("searchMsg").textContent="搜索中，可能要等十几秒…";
-  const add = (list, old) => { for (const it of list){ const o = map.get(it.url);
-    if (!o){ map.set(it.url, {type:it.type, url:it.url, password:it.password||"", note:it.note||"", date:it.date||"", old, seen: old ? (+it.seen || now) : now}); if (!old) fresh++; }
-    else if (!old && o.old){ Object.assign(o, it, {old:false, seen:now}); fresh++; } } };
-  const draw = more => {
+  $("doSearch").disabled=true; $("panBox").hidden=true; $("searchMsg").textContent="搜索中…";
+  const add = (list, old, from) => { for (const it of list){ const o = map.get(it.url);
+    if (!o) map.set(it.url, {type:it.type, url:it.url, password:it.password||"", note:it.note||"", files:it.files||"", date:it.date||"", old, seen: old ? (+it.seen || now) : now});
+    else if (!old && o.old) Object.assign(o, it, {old:false, seen:now});
+    if (from){ from.urls.add(it.url); from.n = from.urls.size; } } };          // 每个来源各自给了几条（同一个链接两边都有时各算各的，列表里只出一次）
+  const draw = () => {
     panRank(kw, [...map.values()]);
-    const olds = PAN.good.filter(it => it.old).length;
-    PAN.note = (PAN.err ? PAN.err : "搜索服务这次给了 "+fresh+" 条") + (olds ? "，另有 "+olds+" 条是之前搜到的" : "") + (more ? "，还在等其它来源…" : "。");
+    const olds = PAN.good.filter(it => it.old).length, fresh = [...map.values()].filter(it => !it.old).length, waiting = src.m.st==="wait" || src.s.st==="wait" || src.s.st==="more";
+    const part = x => x.st==="off" ? "" : x.name+" "+(x.st==="wait" ? "搜索中…" : x.st==="err" ? "没连上" : x.n+" 条");
+    PAN.err = (src.m.st==="err" && (src.s.st==="err" || src.s.st==="off")) ? "两个来源都没连上" : "";
+    PAN.note = [part(src.m), part(src.s), olds ? "之前搜到的 "+olds+" 条" : ""].filter(Boolean).join(" · ") + (src.s.st==="more" ? " · 还在补搜…" : "");
     renderPan();
-    $("searchMsg").textContent = PAN.good.length ? "找到 "+PAN.good.length+" 条像是小说的分享。" : PAN.err ? PAN.err : fresh ? "搜索服务给了 "+fresh+" 条，但没有标题带“"+kw+"”的小说。" : "搜索服务这次一条都没给，过一会儿再搜。";
-    const keep = [...map.values()].filter(it => it.hit); if (keep.length && fresh) panMemPut(kw, keep);          // 每次有新东西就记一次，不等补搜跑完
+    $("searchMsg").textContent = PAN.good.length ? "找到 "+PAN.good.length+" 条像是小说的分享。" : waiting ? "搜索中…" : PAN.err ? PAN.err+"，检查网络后再试。" : fresh ? "搜到 "+fresh+" 条，但没有标题带“"+kw+"”的小说。" : "没搜到。换个关键词试试：写全书名，或加上作者名。";
+    const keep = [...map.values()].filter(it => it.hit); if (keep.length && fresh) panMemPut(kw, keep);          // 有新东西就记一次
     if (window.onPanUpdate) try{ window.onPanUpdate(); }catch(e){}
   };
-  try { add(await panFetch(base, kw), false); }
-  catch(e){ err = e.code==="network" ? "连不上网盘搜索服务" : (e.message||"搜索失败").replace(/。$/,""); }
-  if (tok !== PAN.tok) return;          // 已经在搜别的词了：这一次的结果和报错都不算数
-  PAN.err = err;
   add(panMemGet(kw), true);
-  draw(!PAN.err);
+  const run = async (x, fn) => { try { const list = await fn(); if (!live()) return; add(list, false, x); x.st = "ok"; } catch(e){ if (!live()) return; x.st = "err"; x.why = e && e.code==="network" ? "network" : String((e && e.message) || e); } draw(); };
+  const jobs = [run(src.m, () => melostFetch(kw))];
+  if (base) jobs.push(run(src.s, () => panFetch(base, kw)));
+  await Promise.all(jobs);
+  if (!live()) return;          // 已经在搜别的词了：这一次的结果不算数
   $("doSearch").disabled=false;
-  if (PAN.err) return;
-  (async () => {          // 后到的结果：不挡着界面，搜到了就并进列表
+  if (src.s.st !== "ok") { draw(); return; }
+  src.s.st = "more"; draw();
+  (async () => {          // 聚合服务是现搜现回的，慢的来源要过几秒才有：不挡着界面，后到的并进列表
     for (const wait of [5000, 9000]){
-      await sleep(wait); if (tok !== PAN.tok) return;
-      try { add(await panFetch(base, kw), false); } catch(e){}
-      if (tok !== PAN.tok) return;
-      draw(wait === 5000);
+      await sleep(wait); if (!live()) return;
+      try { add(await panFetch(base, kw), false, src.s); } catch(e){}
+      if (!live()) return;
+      if (wait === 9000) src.s.st = "ok";
+      draw();
     }
   })();
 }
-const VIDEO = /(1080p|2160p|720p|4k|蓝光|web-?dl|blu-?ray|hdr|杜比|高码率|更新至|更\s*\d+\s*[集期]|第\s*[\d一二三四五六七八九十]+\s*[季集期]|全\s*\d+\s*集|综艺|电影|电视剧|剧集|短剧|动漫|动画|番剧|纪录片|字幕|国语|粤语|mp4|mkv)/i;
+const VIDEO = /(1080p|2160p|720p|4k|蓝光|web-?dl|blu-?ray|hdr|杜比|高码率|更新至|更\s*\d+\s*[集期]|第\s*[\d一二三四五六七八九十]+\s*[季集期]|全\s*\d+\s*集|综艺|电影|电视剧|剧集|短剧|动漫|动画|番剧|纪录片|字幕|国语|粤语|mp4|mkv|主播[:：]|有声剧|有声书|广播剧|\d{2,}\s*集)/i;
 const BOOKISH = /(txt|epub|mobi|azw3|小说|全本|全文|完结|番外|精校|文包|作者|晋江|起点|番茄|长佩|同人文)/i;
 const PAN = {good:[], rest:[], all:false, tok:0, err:"", note:""};
 $("panMore").onclick = () => { PAN.all = !PAN.all; renderPan(); };

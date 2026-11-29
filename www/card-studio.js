@@ -213,101 +213,73 @@ ${sec.join("\n\n")}
   name: ""
   nicknames:
     - ""
-  netnames:
-    - ""
-  age: ""
   gender: ""
   species: ""
-  birthday: ""
-  zodiac_sign: ""
-  blood_type: ""
-  identity:
-    - ""
+  birthplace: ""
+  origin: ""            # 出身和家里的底色，一两句，不写具体哪件事
 
-Physical_Appearance:
-  height: ""
-  weight: ""
-  body_type: ""
-  skin_tone: ""
-  hair:
-    color: ""
-    style: ""
-    texture: ""
-  eyes:
-    color: ""
-    shape: ""
-  face_style: ""
+Appearance:
+  hair: ""
+  eyes: ""
+  face: ""
+  body: ""
+  aura: ""              # 往那儿一站给人什么感觉
   unique_features:
     - ""
-  tattoos_and_scars:
-    - ""
-  voice: ""
+
+Sensory:
+  voice: ""             # 嗓音，认真起来、心虚的时候怎么变
+  scent: ""
 
 Attire:
-  style_preference: ""
-  Outfit_Casual:
-    Tops: ""
-    Bottoms: ""
-    Footwear: ""
-  Outfit_Formal_or_Combat:
-    Tops: ""
-    Bottoms: ""
-    Footwear: ""
+  style: ""
+  casual: ""
+  formal_or_combat: ""
   accessories:
     - ""
   carry_on_items:
     - ""
 
 Personality:
-  mbti: ""
-  alignment: ""
-  core_traits:
+  core:                 # 性格底色，三到六条。每条写成「特质：它具体怎么表现」，两三句，要有行为
     - ""
-  positive_traits:
+  toward_close_ones:    # 对亲近的人是什么样
     - ""
-  negative_traits:
-    - ""
-  likes:
-    - ""
-  dislikes:
-    - ""
-  fears_and_phobias:
-    - ""
-  habits_and_quirks:
-    - ""
-  speech_style: ""
-  catchphrase: ""
-
-Capabilities:
-  combat_style: ""
-  physical_skills:
-    - ""
-  mental_skills:
-    - ""
-  supernatural_powers:
-    - ""
-  weaknesses:
+  flaws:
     - ""
 
-Background:
-  birthplace: ""
-  childhood_experience:
+Speech:
+  tone: ""              # 语气、语速、句子长短，对不同的人有什么差别
+  habits:               # 口癖、常用句式、爱用的说法
     - ""
-  education_and_training:
-    - ""
-  major_life_events:
-    - ""
-  current_goal: ""
-  hidden_secrets:
+  sample_lines:         # 你自己拟的两三句，一听就是这个人；不抄原文
     - ""
 
-Relationships:
-  family:
-    - ""
-  friends_and_allies:
-    - ""
-  enemies_and_rivals:
-    - ""`;
+Reactions:              # 各种情绪下的小反应：表情、动作、声音，各一两句
+  happy: ""
+  scheming: ""
+  embarrassed: ""
+  angry: ""
+  sad_or_blank: ""
+  scared_or_hurt: ""
+
+Behavior:               # 遇到事情会怎么做
+  in_trouble: ""
+  when_questioned: ""
+  when_lying: ""
+  when_cared_for: ""
+  when_someone_needs_help: ""
+
+Likes:
+  - ""
+Dislikes:
+  - ""
+Fears:
+  - ""
+Drive: ""               # 一直想要的东西，或者一直在躲的东西
+
+Abilities:              # 只写天生的、或这个人的核心本事怎么用；某个阶段才学会的写进经历
+  - ""`;
   function toYaml(v, n) {
     const pad = "  ".repeat(n || 0), q = x => '"' + String(x == null ? "" : x).replace(/"/g, "'").replace(/\s*\n\s*/g, " ") + '"';
     if (Array.isArray(v)) return v.map(x => (x && typeof x === "object") ? pad + "-\n" + toYaml(x, (n || 0) + 1) : pad + "- " + q(x)).join("\n");
@@ -315,8 +287,18 @@ Relationships:
   }
   const personaText = v => (v && typeof v === "object") ? toYaml(v, 0) : str(v);
   const personaSpec = o => o.role === "replace"
-    ? `user_persona：把「${o.who}」写成给玩的人用的 User 人设，照下面的 YAML 模板填，键名和缩进原样保留，整段作为一个字符串放进 user_persona。只填书里写到过、或能从书里直接看出来的内容，用短语或短句，列表项可以增减；书里没提的项保持空着（""），不要猜，不要编。\n${PERSONA_TPL}`
+    ? `user_persona：把「${o.who}」写成给玩的人用的 User 人设。写的是这个人本身：性格底色、长相、说话的口吻、遇到事会怎么做、各种情绪下的小反应。照下面的 YAML 模板填，键名和缩进保留，井号后面的说明不用抄，整段作为一个字符串放进 user_persona。
+   · 不写剧情：不出现具体事件，不写「后来」「某岁时」「通关后」，不写某个阶段才有的身份、头衔、物品，也不写和谁的关系走到了哪一步。这张卡会从不同的时间点、IF 线和平行世界开场，人设要放在哪条线上都成立。
+   · 性格和反应要写出行为，不堆形容词：什么场合、怎么做、怎么说。
+   · 只写书里看得出来的；书里没提的项空着（""），不要猜。
+   · 篇幅 1500 到 2200 字，尽量不超过 3000 token，宁可少写也不凑。
+${PERSONA_TPL}
+user_history：把「${o.who}」在原著里的经历按先后分成四到八个阶段，写成数组，每项两样：stage（阶段名，带上年龄或时间点，14 字以内）和 content（这一阶段发生在这个人身上的事、学会的本事、得到的东西和身份、和谁的关系有了什么变化；客观陈述，150 字以内）。凡是会随时间线变的东西都放在这里，它们会做成世界书条目，跟着开场白所在的时间点开关。`
     : `user_persona：留空字符串。`;
+  const historyFmt = o => o.role === "replace" ? ',"user_history":[{"stage":"阶段名","content":"……"}]' : "";
+  // 写开场白时让模型标出：这条线上，原著经历已经走到了第几个阶段
+  const untilSpec = hist => hist && hist.length ? `\nuntil：这个开场白发生的时候，下面这些阶段里已经过完的最后一个是第几个，填数字。还一个都没发生填 0；IF 线填分岔之前的最后一个；平行世界里原著的经历不算数，填 0。\n${hist.map((h, i) => (i + 1) + ". " + h.stage).join("\n")}` : "";
+  const normHistory = v => listOf(v).filter(x => x && typeof x === "object" && str(x.content)).map((x, i) => ({ stage: str(x.stage || x.name || x.title).slice(0, 24) || ("阶段" + (i + 1)), content: str(x.content) })).slice(0, 12);
   // 每个开场白换一种写法：切入方式和基调在出点子时就定下来，免得十个开场白一个骨架
   const FORMS = `- 冷开头：一两行交代一个荒唐或要命的前提（好消息和坏消息、这是某件事之后的第几天），马上进现场
 - 旁人的眼睛：先从配角或路人那边看见这两个人
@@ -363,7 +345,7 @@ ${HUMAN}
 ${material}
 
 只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：
-{"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内：时代背景、规则或力量体系、主要势力格局","description":"见上面的要求","personality":"${o.type === "single" ? "性格要点，80 字以内，用短句，不堆形容词" : "这个故事的基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内；不写具体哪一幕","mes_example":"两段示例对话，每段以 <START> 开头，下面是 {{user}}: 和 {{char}}: 的对白，让人听得出说话方式；自己写，不抄原文","user_persona":"见上面的要求","tags":["3 到 6 个标签"]}`;
+{"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内：时代背景、规则或力量体系、主要势力格局","description":"见上面的要求","personality":"${o.type === "single" ? "性格要点，80 字以内，用短句，不堆形容词" : "这个故事的基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内；不写具体哪一幕","mes_example":"两段示例对话，每段以 <START> 开头，下面是 {{user}}: 和 {{char}}: 的对白，让人听得出说话方式；自己写，不抄原文","user_persona":"见上面的要求"${historyFmt(o)},"tags":["3 到 6 个标签"]}`;
   }
   function ideasPrompt(o, book, base, material, n, have) {
     return `你在给小说《${book}》的酒馆角色卡想开场白的点子。先不写正文，只出点子，给玩的人挑。
@@ -380,7 +362,7 @@ ${material}
 
 只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]}`;
   }
-  function linePrompt(o, ln, book, base, material, style, heads) {
+  function linePrompt(o, ln, book, base, material, style, heads, hist) {
     return `你在给小说《${book}》的酒馆角色卡写一个开场白，以及只在这个开场白下生效的世界书条目。用自己的话写，不照抄原文。
 
 ${whoIsChar(o)}
@@ -393,14 +375,14 @@ ${str(base.description).slice(0, 900)}
 要写三样东西：
 1. ${greetingSpec(o)}
 2. ${teaserSpec}
-3. ${lineEntrySpec(o)}
+3. ${lineEntrySpec(o)}${untilSpec(hist)}
 ${styleUse(style)}
 ${HUMAN}
 
 资料（人物经历按故事先后排列，用来判断这个时间点上发生过什么）：
 ${material}
 
-只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"greeting":"开场白正文","teaser":"一句钩子","entries":[{"title":"此刻的处境","content":"……"}]}`;
+只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"greeting":"开场白正文","teaser":"一句钩子","entries":[{"title":"此刻的处境","content":"……"}]${hist && hist.length ? ',"until":0' : ""}}`;
   }
   function stylePrompt(book, excerpts, size) {
     return `下面是小说《${book}》里抽出来的几段原文。${styleSpec(size)}
@@ -425,7 +407,7 @@ ${sec.join("\n\n")}
 ${HUMAN}
 
 最后只回复一个 JSON 代码块，不要别的话。文字里要用引号时用「」或“”，不要用英文双引号。格式：
-{"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内","description":"……","personality":"${o.type === "single" ? "性格要点，80 字以内" : "故事基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内","mes_example":"两段示例对话，每段以 <START> 开头","user_persona":"……","tags":["3 到 6 个标签"],"lore":[{"name":"……","type":"角色","keys":["……"],"content":"……"}]${o.aiN ? ',"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]' : ""}}${fullText ? "\n\n小说全文：\n<<<\n" + fullText + "\n>>>" : ""}`;
+{"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内","description":"……","personality":"${o.type === "single" ? "性格要点，80 字以内" : "故事基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内","mes_example":"两段示例对话，每段以 <START> 开头","user_persona":"……"${historyFmt(o)},"tags":["3 到 6 个标签"],"lore":[{"name":"……","type":"角色","keys":["……"],"content":"……"}]${o.aiN ? ',"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]' : ""}}${fullText ? "\n\n小说全文：\n<<<\n" + fullText + "\n>>>" : ""}`;
   }
   const optsOf = lib => ({ type: lib.opts.type, role: lib.opts.role, who: lib.opts.who, char: lib.opts.char || lib.card.name, len: lib.opts.len || "std", focus: lib.opts.focus || "" });
   // 手动第二步：写选中的几个开场白
@@ -446,14 +428,23 @@ ${picks.map((ln, i) => (i + 1) + ". " + ln.label + "：" + lineDesc(ln) + lineEx
 每个开场白写三样东西：
 1. ${greetingSpec(o)}
 2. ${teaserSpec}
-3. ${lineEntrySpec(o)}
+3. ${lineEntrySpec(o)}${untilSpec(lib.history)}
 
 这 ${picks.length} 个开场白要一眼看得出是不同的写法：第一句的类型、段落的排法、结尾的方式都不许重复。${heads.length ? "\n这张卡里已经写好的开场白是这样起头的，也别和它们撞：\n" + heads.map(x => "- " + x).join("\n") : ""}
 ${styleUse(lib.style)}
 ${HUMAN}
 
 只回复一个 JSON 代码块，不要别的话。文字里要用引号时用「」或“”，不要用英文双引号。格式：
-{"lines":[{"label":"开场白的名字","teaser":"一句钩子","greeting":"开场白正文","entries":[{"title":"此刻的处境","content":"……"}]}]}`;
+{"lines":[{"label":"开场白的名字","teaser":"一句钩子","greeting":"开场白正文","entries":[{"title":"此刻的处境","content":"……"}]${lib.history && lib.history.length ? ',"until":0' : ""}}]}`;
+  }
+  function manualPersonaPrompt(lib) {
+    const o = Object.assign(optsOf(lib), { role: "replace", who: lib.opts.who || "{{user}} 顶替的那个人" });
+    return `我们接着做小说《${lib.book}》的酒馆角色卡（小说文本在这个对话前面；要是新开的对话，我会把 TXT 一起发给你）。现在单独做一件事：重写 {{user}} 的人设，并把原著经历单独列出来。用你自己的话写，不照抄原文。
+
+${personaSpec(o)}
+
+只回复一个 JSON 代码块，不要别的话。文字里要用引号时用「」或“”，不要用英文双引号。格式：
+{"user_persona":"……","user_history":[{"stage":"阶段名","content":"……"}]}`;
   }
   function manualIdeasPrompt(lib, n) {
     const o = optsOf(lib), have = lib.card.greetings.map(g => g.label).concat(arr(lib.ideas).map(x => x.label));
@@ -484,7 +475,7 @@ ${ideaSpec(o, n, have)}
     gs.splice(pos, 0, g); return pos;
   }
   function addGreeting(lib, ln, res) {
-    const pos = putGreeting(lib, { label: ln.label, kind: ln.kind || "", note: ln.note || "", teaser: str(ln.teaser) || str(res.teaser).slice(0, 60), text: str(res.greeting) });
+    const pos = putGreeting(lib, { label: ln.label, kind: ln.kind || "", note: ln.note || "", teaser: str(ln.teaser) || str(res.teaser).slice(0, 60), text: str(res.greeting), until: Math.max(0, Math.min(arr(lib.history).length, Math.round(+res.until) || 0)) });
     for (const x of normEntries(res.entries)) lib.entries.push({ title: ln.label + "｜" + (str(x.title) || "这条线的设定"), keys: [], content: str(x.content), blue: false, line: pos });
   }
   function makeLib(o, book, bookMeta, base, written, ideas, lore, style) {
@@ -497,6 +488,7 @@ ${ideaSpec(o, n, have)}
       },
       entries: [{ title: "世界观总纲", keys: [], content: str(base.world_overview), blue: true, line: null }].concat(lore.map(e => ({ title: e.title, keys: e.keys, content: e.content, blue: !!e.blue, line: null }))).filter(e => e.content),
       ideas: ideas || [],
+      history: normHistory(base.user_history),
       style: style ? { name: style.name, text: style.text } : null
     };
     if (o.blank) lib.card.greetings.push(BLANK());
@@ -572,7 +564,7 @@ ${ideaSpec(o, n, have)}
         let r = null;
         for (let t = 0; t < 2 && !r; t++) {
           const heads = S.lineRes.slice(0, i).filter(x => x && x.greeting).map(x => str(x.greeting).split(/\n/)[0].slice(0, 40)).slice(-12);
-          try { const v = await hot(linePrompt(o, S.plan[i], S.name, S.base, mat, style, heads)); if (v && str(v.greeting)) r = v; }
+          try { const v = await hot(linePrompt(o, S.plan[i], S.name, S.base, mat, style, heads, normHistory(S.base.user_history))); if (v && str(v.greeting)) r = v; }
           catch (e) { if (!(e && (e.code === "invalid_json" || e.code === "empty_completion"))) throw e; }   // 密钥、网络这类错照常停下，点“继续”接着来
           if (!r && S.stop) throw { code: "cancelled" };
         }
@@ -634,7 +626,7 @@ ${ideaSpec(o, n, have)}
     };
     let best = null;
     for (const c of cands) for (const t of [c, fixNl(c), fixNl(c).replace(/,\s*([}\]])/g, "$1"), fixQuotes(c), fixQuotes(c).replace(/,\s*([}\]])/g, "$1")]) {
-      try { const v = JSON.parse(t); if (v && typeof v === "object" && !Array.isArray(v)) { if (v.description || v.lines || v.ideas || v.writing_style) return v; best = best || v; } break; } catch (e) { }
+      try { const v = JSON.parse(t); if (v && typeof v === "object" && !Array.isArray(v)) { if (v.description || v.lines || v.ideas || v.writing_style || v.user_persona) return v; best = best || v; } break; } catch (e) { }
     }
     if (best) return best;
     throw new Error("没认出来：这段回复的格式有破损，自动修也没修好。请让 AI 只用一个 JSON 代码块重新发一次（提醒它：文字里的双引号要写成「」或加反斜杠），再整段粘进来。");
@@ -687,7 +679,7 @@ ${ideaSpec(o, n, have)}
     : '<writing_style name="' + String(st.name).replace(/"/g, "") + '">\n' + st.text.trim() + "\n</writing_style>";
   // 人设模板里没填的项不占世界书的字数：去掉空值的行和落空的上级键
   function yamlTrim(text) {
-    let ls = String(text || "").split(/\r?\n/).filter(l => !/^\s*(-|[\w一-龥]+:)\s*(""|''|“\s*”|"\s*"|"“\s*”")\s*$/.test(l));
+    let ls = String(text || "").split(/\r?\n/).map(l => l.replace(/\s+#\s.*$/, "")).filter(l => !/^\s*(-|[\w一-龥]+:)\s*(""|''|“\s*”|"\s*"|"“\s*”")\s*$/.test(l));
     const ind = l => l.match(/^\s*/)[0].length;
     for (let pass = 0; pass < 4; pass++) {
       ls = ls.filter((l, k) => {
@@ -740,6 +732,14 @@ ${ideaSpec(o, n, have)}
     const list = [];
     const persona = /^(Basic_Info|Physical_Appearance|Personality|Background)\s*:/m.test(c.persona || "") ? yamlTrim(c.persona) : str(c.persona);
     if (persona && lib.opts.personaInBook !== false) list.push({ comment: "✨User 人设（可修改）", key: [], content: "<user_persona>\n以下是 {{user}} 的设定：\n" + persona + "\n</user_persona>", constant: true, position: 0, order: 90, scanDepth: null });
+    // 原著经历按阶段做成条目：哪个开场白走到了这个阶段，就由那个开场白的标题注释触发；没走到的线上它不出现
+    arr(lib.history).forEach((h, k) => {
+      const on = use.filter(x => (+x.g.until || 0) >= k + 1);
+      if (!on.length || !str(h.content)) return;
+      const content = "【{{user}} 的经历·" + h.stage + "】" + h.content;
+      list.push(bind ? { comment: "经历｜" + h.stage, key: on.map(x => titleKey(x.g.label)), content, constant: false, position: 0, order: 95, scanDepth: 1000, whole: false }
+        : { comment: "经历｜" + h.stage, key: [], content, constant: true, position: 0, order: 95, scanDepth: null });
+    });
     for (const e of lib.entries) {
       if (e.line != null) {
         if (!use.some(x => x.i === e.line)) continue;
@@ -895,7 +895,27 @@ ${ideaSpec(o, n, have)}
       const pbl = el("label", "ckline"), pbx = el("input"); pbx.type = "checkbox"; pbx.checked = lib.opts.personaInBook !== false;
       pbx.onchange = () => { lib.opts.personaInBook = pbx.checked; save(); };
       pbl.append(pbx, el("span", null, "导出时把它放进世界书（蓝灯），不用再手动贴到 User 设定里"));
+      const rp = el("button", "small", "复制提示词：让 AI 重写人设和经历");
+      rp.onclick = async () => { rp.textContent = (await copyText(manualPersonaPrompt(lib))) ? "已复制，发给 AI，把回复粘到下面“开场点子”那里的粘贴框" : "复制失败"; setTimeout(() => { rp.textContent = "复制提示词：让 AI 重写人设和经历"; }, 4000); };
+      prow.append(rp);
       box.append(pf, prow, pbl);
+      if (!Array.isArray(lib.history)) lib.history = [];
+      box.append(el("h2", null, "原著经历（" + lib.history.length + " 段）"));
+      box.append(el("p", "hint", "会随时间线变的事放在这里，不放进人设。导出时每一段是一条世界书条目：每个开场白可以选“原著经历带到哪一段”，选到的那几段只在那个开场白下生效。想玩偏离原著的线，就选“不带”。"));
+      lib.history.forEach((h, k) => {
+        const d = el("details"), m = el("summary", null, (k + 1) + " · " + h.stage); d.dataset.k = "h:" + k;
+        const rm = el("button", "small", "删掉这一段");
+        rm.onclick = async () => {
+          rm.disabled = true; lib.history.splice(k, 1);
+          for (const g of lib.card.greetings) if ((+g.until || 0) > k) g.until = (+g.until || 0) - 1;      // 后面的段往前挪一位，开场白选的“带到哪一段”跟着挪
+          await redraw();
+        };
+        d.append(m, field("阶段名", h.stage, 0, v => { h.stage = v.trim().slice(0, 24) || h.stage; }), field("这一段发生了什么", h.content, 4, v => { h.content = v; }), rm);
+        box.append(d);
+      });
+      const ah = el("button", "small", "＋ 加一段");
+      ah.onclick = async () => { ah.disabled = true; lib.history.push({ stage: "新的一段", content: "" }); await redraw(); };
+      const hrow = el("div", "row fill"); hrow.append(ah); box.append(hrow);
     }
 
     /* ── 开场白 ── */
@@ -913,6 +933,14 @@ ${ideaSpec(o, n, have)}
         g.label = nv;
       }));
       d.append(field("目录里的一句话", g.teaser, 0, v => { g.teaser = v.trim().slice(0, 60); }));
+      if (arr(lib.history).length) {
+        const ul = el("label", null, "原著经历带到哪一段"), us = el("select");
+        add2(us, "0", "不带（偏离原著的线、平行世界）");
+        lib.history.forEach((h, k) => add2(us, String(k + 1), "带到第 " + (k + 1) + " 段：" + h.stage));
+        us.value = String(Math.min(lib.history.length, +g.until || 0));
+        us.onchange = () => { g.until = +us.value; save(); };
+        ul.append(us); d.append(ul);
+      }
       if (g.note) d.append(el("p", "hint", (KIND[g.kind] || "设定") + "：" + g.note));
       d.append(field("正文", g.text, 10, v => { g.text = v; }));
       const n = lib.entries.filter(e => e.line === i).length;
@@ -984,7 +1012,7 @@ ${ideaSpec(o, n, have)}
         const mat = await getMat();
         for (const ln of ps) {
           say("正在写 " + (done + 1) + " / " + ps.length + "：" + ln.label + "。写的时候这张卡先锁着，写好一个存一个。");
-          const r = parseJson(await apiText(linePrompt(optsOf(lib), ln, lib.book, { description: lib.card.description }, mat, lib.style, headsOf(lib)), undefined, 0.9));
+          const r = parseJson(await apiText(linePrompt(optsOf(lib), ln, lib.book, { description: lib.card.description }, mat, lib.style, headsOf(lib), lib.history), undefined, 0.9));
           if (!r || !str(r.greeting)) throw { code: "invalid_json" };
           // 中途要是去看了别的卡又回来，页面上已经是新读出来的那份：以库里最新的为准再加，免得互相盖掉
           const cur = tok === openTok ? lib : await cardGet(id); if (!cur) throw new Error("这张卡已经不在了。");
@@ -1044,6 +1072,9 @@ ${ideaSpec(o, n, have)}
         let n = 0, ideas = [];
         if (v) {
           if (!gotStyle && str(v.writing_style)) gotStyle = await takeStyle(str(v.writing_style));
+          if (v.user_persona && personaText(v.user_persona)) { lib.card.persona = personaText(v.user_persona); msgs.push("人设换成新的了。"); gotStyle = true; }
+          const hs = normHistory(v.user_history);
+          if (hs.length) { lib.history = hs; for (const g of lib.card.greetings) g.until = Math.min(hs.length, +g.until || 0); msgs.push("原著经历收下了 " + hs.length + " 段，每个开场白里可以选带到哪一段。"); gotStyle = true; }
           n = takeLines(lib, v);
           ideas = normIdeas(v.ideas, namesOf(lib), false); lib.ideas.push(...ideas);
         }
@@ -1053,7 +1084,7 @@ ${ideaSpec(o, n, have)}
         const nx = nextStep(lib);
         if (nx) msgs.push((await copyText(nx.text)) ? "下一步的提示词已经复制好了：" + nx.say : "点「复制下一步提示词」继续。");
         else if (lib.ideas.length) msgs.push("下面还有 " + lib.ideas.length + " 个点子没勾。勾上想要的，再点「复制下一步提示词」。");
-        else if (n || gotStyle) msgs.push("都写完了，可以到下面导出。");
+        else if (n) msgs.push("都写完了，可以到下面导出。");
         await redraw(msgs.join(""));
         if (gotStyle) { drawStyles(); drawStyleSelect(); }
       } catch (e) { say(errText(e)); }

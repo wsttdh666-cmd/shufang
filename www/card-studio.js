@@ -217,7 +217,7 @@ ${sec.join("\n\n")}
       : `原著里的时间点：${ln.note || "故事开头"}。开场白发生在这个时刻。在这之前原著里发生过的事都算数；在这之后的事还没发生，人物不知道，也不要提前写出来。`;
 
   const descSpec = o => o.type === "single"
-    ? `description 只写这个人不随剧情变化的东西：身份来历、长相和穿着习惯、说话方式（给两三句一听就是他的口头语或句式，自己拟，不抄原文）、行事习惯、在意什么、怕什么、和重要的人怎么相处。随剧情阶段变化的处境不要写在这里，会按开场白另外写。500 字以内。`
+    ? `description 只写这个人不随剧情变化的东西：身份来历、长相和穿着习惯、说话方式（给两三句一听就是他的口头语或句式，自己拟，不抄原文）、行事习惯、在意什么、怕什么；对陌生人、对熟人、对亲近的人分别是什么态度（写他怎么做、怎么说，不列形容词），别人第一眼看到的样子和熟了才看得到的样子差在哪。随剧情阶段变化的处境不要写在这里，会按开场白另外写。600 字以内。`
     : `description 写两部分：① 旁白规则：第三人称叙述；不替 {{user}} 做决定、说话或写内心；每次回复停在需要 {{user}} 反应的地方；人物各有各的说话方式，不要都一个腔调。② 主要人物速写：每人两三句，写出能把他们区分开的脾气和说话方式${o.role === "replace" ? `（不包括「${o.who}」）` : ""}。700 字以内。`;
   const PERSONA_TPL = `Basic_Info:
   name: ""
@@ -303,7 +303,7 @@ Abilities:              # 只写天生的、或这个人的核心本事怎么用
    · 只写书里看得出来的；书里没提的项空着（""），不要猜。
    · 篇幅 1500 到 2200 字，尽量不超过 3000 token，宁可少写也不凑。
 ${PERSONA_TPL}
-user_history：把「${o.who}」在原著里的经历按先后分成四到八个阶段，写成数组，每项两样：stage（阶段名，带上年龄或时间点，14 字以内）和 content（这一阶段发生在这个人身上的事、学会的本事、得到的东西和身份、和谁的关系有了什么变化；客观陈述，150 字以内）。凡是会随时间线变的东西都放在这里，它们会做成世界书条目，跟着开场白所在的时间点开关。`
+user_history：把「${o.who}」在原著里的经历按先后分成四到八个阶段，写成数组，每项两样：stage（阶段名，带上年龄或时间点，14 字以内）和 content（这一阶段发生在这个人身上的事、学会的本事、得到的东西和身份、和谁的关系有了什么变化；只写事件和它带来的后果，直白陈述，不加形容和评价，150 字以内）。凡是会随时间线变的东西都放在这里，它们会做成世界书条目，跟着开场白所在的时间点开关。`
     : `user_persona：留空字符串。`;
   const historyFmt = o => o.role === "replace" ? ',"user_history":[{"stage":"阶段名","content":"……"}]' : "";
   // 写开场白时让模型标出：这条线上，原著经历已经走到了第几个阶段
@@ -824,6 +824,7 @@ ${ideaSpec(o, n, have)}
     } catch (e) { }
   }
   const writtenN = lib => lib.card.greetings.filter(g => str(g.text)).length;
+  const FOLDS = {};          // 步骤的收起／展开：卡 id:第几步:状态 → 开没开
   function closeCard() { openTok++; $("csCard").hidden = true; $("csLib").hidden = false; $("csStyles").hidden = false; }
   async function drawLib() {
     const list = await cardList();
@@ -892,12 +893,19 @@ ${ideaSpec(o, n, have)}
     bd.append(field("名字", lib.card.name, 0, v => { lib.card.name = v.trim() || lib.card.name; }), r0, imsg); top.append(img, bd); box.append(top);
     // 制作步骤：竖着排 1234，每一步写清干什么、做到哪了，各有各的“复制提示词”，可以回头重做
     const stepSec = el("div", "steps"); box.append(stepSec);
-    const mkStep = (no, title, state, desc) => {
-      const d = el("div", "step " + state), n = el("div", "no", state === "done" ? "✓" : String(no)), b = el("div", "bd");
+    // 带 fold 的步骤点标题可以收起、展开；fold 是默认开（"open"）还是关（"shut"），自己点过的记住（重画不会弹回去）
+    const mkStep = (no, title, state, desc, fold) => {
+      const d = el("div", "step " + state), n = el("div", "no", state === "done" ? "✓" : String(no)), b = el("div", "bd"), c = el("div", "stepc");
       n.setAttribute("aria-hidden", "true");
-      b.append(el("div", "t", title + (state === "now" ? "（现在做这步）" : state === "skip" ? "（没做）" : "")));
+      const label = title + (state === "now" ? "（现在做这步）" : state === "skip" ? "（没做）" : "");
+      if (fold) {
+        const key = id + ":" + no + ":" + state, t = el("button", "t stept", label);
+        let open = key in FOLDS ? FOLDS[key] : fold === "open";
+        const set = () => { t.setAttribute("aria-expanded", String(open)); c.hidden = !open; };
+        t.onclick = () => { open = !open; FOLDS[key] = open; set(); }; set(); b.append(t);
+      } else b.append(el("div", "t", label));
       if (desc) b.append(el("div", "s", desc));
-      d.append(n, b); return { d, b };
+      b.append(c); d.append(n, b); return { d, b: c };
     };
 
     const baseBox = el("details"), bsum = el("summary", null, "基础设定"); baseBox.dataset.k = "base";
@@ -999,22 +1007,41 @@ ${ideaSpec(o, n, have)}
     const pickedN = lib.ideas.filter(d0 => d0.picked !== false).length, realW = lib.card.greetings.filter(g => g.kind !== "blank" && str(g.text)).length;
     const st2 = lib.todoStyle ? "now" : lib.style ? "done" : "skip", st3 = lib.todoStyle ? "todo" : lib.ideas.length ? "now" : realW ? "done" : "todo";
     const s1 = mkStep(1, "定大纲", "done", "设定、世界书 " + lib.entries.length + " 条" + (lib.card.persona ? "、User 人设" : ""));
-    const s2 = mkStep(2, "提炼文风", st2, lib.style ? "已带：" + sName(lib.style.name) : "");
-    const s3 = mkStep(3, "写开场白", st3, "写好 " + realW + " 个 · 待写 " + lib.ideas.length + " 个" + (lib.ideas.length ? "（勾了 " + pickedN + " 个）" : ""));
+    const s2 = mkStep(2, "提炼文风", st2, lib.style ? "已带：" + sName(lib.style.name) : "", st2 === "now" ? "open" : "shut");
+    const s3 = mkStep(3, "写开场白", st3, "写好 " + realW + " 个 · 待写 " + lib.ideas.length + " 个" + (lib.ideas.length ? "（勾了 " + pickedN + " 个）" : ""), st2 === "now" ? "shut" : "open");          // 粘贴框在哪一步，哪一步就开着
     const s4 = mkStep(4, "导出", (st2 !== "now" && st3 === "done") ? "now" : "todo", "");
     stepSec.append(s1.d, s2.d, s3.d, s4.d);
     const ib = el("div", "list"), cks = [];
     lib.ideas.forEach((d0, i) => {
-      const r = el("div", "csidea"), ck = el("input"), bd2 = el("div", "bd"), rm = el("button", "small", "删");
+      const r = el("div", "csidea"), ck = el("input"), bd2 = el("div", "bd"), ops = el("div", "ops"), ed = el("button", "small", "改"), rm = el("button", "small", "删");
       ck.type = "checkbox"; ck.checked = d0.picked !== false; ck.setAttribute("aria-label", "要写：" + d0.label); cks.push(ck);
       ck.onchange = () => { d0.picked = ck.checked; save(); };
       bd2.append(el("div", "t", d0.label + "（" + (KIND_SHORT[d0.kind] || "原著") + (d0.tone ? " · " + d0.tone : "") + "）"));
       if (d0.teaser) bd2.append(el("div", "tz", d0.teaser));
       if (d0.note) bd2.append(el("div", "tz", d0.note));
       if (d0.form) bd2.append(el("div", "tz", "写法：" + d0.form));
-      rm.style.flex = "0 0 auto"; rm.setAttribute("aria-label", "删掉点子：" + d0.label);
+      rm.setAttribute("aria-label", "删掉点子：" + d0.label); ed.setAttribute("aria-label", "修改点子：" + d0.label); ed.setAttribute("aria-expanded", "false");
       rm.onclick = async () => { rm.disabled = true; lib.ideas.splice(i, 1); await redraw(); };
-      r.append(ck, bd2, rm); ib.append(r);
+      const eb = el("div", "csline"); eb.hidden = true; eb.style.display = "none";
+      ed.onclick = () => {
+        const on = eb.hidden; eb.hidden = !on; eb.style.display = on ? "flex" : "none"; ed.setAttribute("aria-expanded", String(on)); ed.textContent = on ? "收起" : "改";
+        if (!on || eb.childNodes.length) return;
+        const mkIn = (lb, val, max) => { const l = el("label", null, lb), x = el("input"); x.type = "text"; x.value = val || ""; if (max) x.maxLength = max; l.append(x); eb.append(l); return x; };
+        const iName = mkIn("名字", d0.label, 16);
+        const lk = el("label", null, "类型"), iKind = el("select"); for (const k of Object.keys(KIND)) add2(iKind, k, KIND[k]); iKind.value = KIND[d0.kind] ? d0.kind : "canon"; lk.append(iKind); eb.append(lk);
+        const iTease = mkIn("一句钩子", d0.teaser, 60);
+        const ln2 = el("label", null, "写什么"), iNote = el("textarea"); iNote.rows = 4; iNote.value = d0.note || ""; ln2.append(iNote); eb.append(ln2);
+        const iForm = mkIn("写法", d0.form, 40), iTone = mkIn("基调", d0.tone, 12);
+        const sv = el("button", "small primary", "保存");
+        sv.onclick = async () => {
+          sv.disabled = true;
+          const names = namesOf(lib); names.delete(d0.label);
+          d0.label = uniq(cleanLabel(iName.value) || d0.label, names); d0.kind = iKind.value; d0.teaser = iTease.value.trim(); d0.note = iNote.value.trim(); d0.form = iForm.value.trim(); d0.tone = iTone.value.trim();
+          await redraw();
+        };
+        eb.append(sv); iName.focus();
+      };
+      ops.append(ed, rm); r.append(ck, bd2, ops); ib.append(r, eb);
     });
     if (!lib.ideas.length) ib.append(el("p", "hint", "没有待写的点子。"));
     s3.b.append(ib);
@@ -1129,8 +1156,9 @@ ${ideaSpec(o, n, have)}
         if (gotStyle) { drawStyles(); drawStyleSelect(); }
       } catch (e) { say(errText(e)); }
     };
-    s3.b.append(w1, w2, w3, ownBox);
-    stepSec.append(pl, pb);
+    // AI 的回复粘在正在做的那一步里：第 2 步在做就放第 2 步，否则放第 3 步（写开场白的按钮下面）
+    if (st2 === "now") { s2.b.append(pl, pb); s3.b.append(w1, w2, w3, ownBox); }
+    else s3.b.append(w1, pl, pb, w2, w3, ownBox);
 
     /* ── 世界书 ── */
     const st = build(lib, null).stat;

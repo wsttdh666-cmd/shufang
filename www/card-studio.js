@@ -23,8 +23,8 @@
   const styleList = async () => (await kvList(K_STYLE)).sort((a, b) => b.created - a.created);
   // 同一本书再提炼一次：更新原来那条，不在文风库里堆同名的
   async function styleUpsert(name, book, text) {
-    const old = (await styleList()).find(x => x.name === name && x.book === book);
-    await stylePut(old ? Object.assign(old, { text, created: Date.now() }) : { id: newId("s"), created: Date.now(), name, book, text });
+    const all = await styleList(), old = all.find(x => x.name === name && x.book === book) || (book ? all.find(x => x.book === book) : null);
+    await stylePut(old ? Object.assign(old, { name, text, created: Date.now() }) : { id: newId("s"), created: Date.now(), name, book, text });
   }
 
   // 模型有时把一段话回成对象或数组（比如把「两部分」拆成两个键），摊平成文字，别存成 [object Object]
@@ -193,18 +193,21 @@
   function pickStyle(raw) {
     let t = String(raw || "").replace(/<think>[\s\S]*?<\/think>/g, "");
     if (/"(writing_style|style)"\s*:/.test(t)) { try { const v = parseLoose(t); if (v && (v.writing_style || v.style)) t = str(v.writing_style || v.style); } catch (e) { } }   // 模型没听话、包进了 JSON：先解开，不然存下的是满篇转义符
-    const m = t.match(/<writing_style[^>]*>([\s\S]*)<\/writing_style>/);
-    const open = t.match(/<writing_style[^>]*>/);
-    if (m) t = m[1];
-    else if (open) t = t.slice(open.index + open[0].length);      // 没写完、少了结尾标签：开头标签之后的都收下
-    else { try { const v = parseLoose(t); if (v && (v.writing_style || v.style)) t = str(v.writing_style || v.style); } catch (e) { } const m2 = t.match(/<writing_style[^>]*>([\s\S]*)<\/writing_style>/); if (m2) t = m2[1]; }
-    t = t.replace(/^```\w*\s*|```\s*$/g, "").trim();
+    // 模型常在正文前先提一句「按 <writing_style> 结构输出」：开头标签取正文（<usage>）前最近的那个，结尾取它之后的第一个
+    const opens = [...t.matchAll(/<writing_style[^>]*>/g)];
+    if (opens.length) {
+      const u = t.search(/<(usage|register_baseline|voice)>/);
+      const o = (u >= 0 ? opens.filter(x => x.index < u).pop() : null) || opens[0];
+      const from = o.index + o[0].length, end = t.indexOf("</writing_style>", from);
+      t = end >= 0 ? t.slice(from, end) : t.slice(from);      // 没写完、少了结尾标签：开头标签之后的都收下
+    }
+    t = t.replace(/^\s*```\w*\s*|\s*```\s*$/g, "").trim();
     let name = "";
-    const n = t.match(/^\s*[\[【]([^\]】\n]{1,12})[\]】]\s*\n/);
+    const n = t.match(/^\s*[\[【]([^\]】\n]{1,24})[\]】]\s*\n(?=\s*<)/);      // 名字行后面得紧跟着标签，免得把老式文风的第一个小标题当成名字
     if (n) { name = n[1].trim(); t = t.slice(n[0].length).trim(); }
     return { name, text: t };
   }
-  const styleName = (picked, book) => picked ? picked + "（《" + book + "》）" : "《" + book + "》";
+  const styleName = (picked, book) => !picked ? "《" + book + "》" : picked.indexOf("《" + book + "》") >= 0 ? picked : picked + "（《" + book + "》）";
 
   const whoIsChar = o => o.type === "single"
     ? `这是一张单人卡。AI 扮演的角色（{{char}}）是「${o.char || "出场最多的主要人物"}」。`
@@ -346,7 +349,7 @@ ${FORMS}
    · 让人先动起来、说起话来：至少有一段像样的对话或一件具体的事，配角可以出场，可以有笑点。前情只在用得上的地方带一句，不要先铺一大段背景再开始。
    · 段落长短错开，该一句话一段就一句话一段。书里有标志性的东西（提示音、弹幕、口头禅、固定的梗）就用上。
    · 结尾留一个你不得不接的东西：一句冲着你来的话，一个伸过来的动作，一件刚出的意外，一个还没答的问题。不总结，不抒情收尾。`;
-  const styleUse = st => st && str(st.text) ? `\n叙述照下面这份文风预设来写。只学写法，里面的术语和示例不要写进正文：\n<writing_style>\n${str(st.text).slice(0, 5000)}\n</writing_style>\n` : "";
+  const styleUse = st => st && str(st.text) ? `\n叙述照下面这份文风预设来写。只学写法，里面的术语和示例不要写进正文：\n<writing_style>\n${str(st.text).slice(0, 9000)}\n</writing_style>\n` : "";
   const teaserSpec = `teaser：一句最能代表这个开场的台词或钩子，30 字以内，放在开场目录里给人挑。`;
   const lineEntrySpec = o => `entries：一到三条只在这条世界线生效的世界书条目，每条 200 字以内，客观陈述。必须有一条标题叫「此刻的处境」：现在是什么时候、在哪儿，主要人物各自的状态、彼此关系走到哪一步，{{char}} 此刻知道什么、不知道什么${o.role === "replace" ? `，以及「${o.who}」这个身份此刻的处境` : ""}。IF 线和平行世界再加一条，写清改动了什么、哪些原著设定作废。`;
   const ideaSpec = (o, n, have) => `一共 ${n} 个，要拉开差距，别都是一个味道。大致覆盖：
@@ -1048,7 +1051,8 @@ ${ideaSpec(o, n, have)}
         if (ideas.length) msgs.push("加了 " + ideas.length + " 个新点子，勾上想要的再写。");
         const nx = nextStep(lib);
         if (nx) msgs.push((await copyText(nx.text)) ? "下一步的提示词已经复制好了：" + nx.say : "点「复制下一步提示词」继续。");
-        else if (n || gotStyle) msgs.push("勾着的都写完了，可以到下面导出。");
+        else if (lib.ideas.length) msgs.push("下面还有 " + lib.ideas.length + " 个点子没勾。勾上想要的，再点「复制下一步提示词」。");
+        else if (n || gotStyle) msgs.push("都写完了，可以到下面导出。");
         await redraw(msgs.join(""));
         if (gotStyle) { drawStyles(); drawStyleSelect(); }
       } catch (e) { say(errText(e)); }
@@ -1182,9 +1186,9 @@ ${ideaSpec(o, n, have)}
         $("csPaste").value = "";
         const n = lib.ideas.length;
         const nx = nextStep(lib), copied = nx ? await copyText(nx.text) : false;
-        manualMsg("第一步好了：" + lib.card.name + " 已存进卡库，世界书 " + lib.entries.length + " 条" + (added ? "，开场白 " + added + " 个" : "") + (n ? "，开场点子 " + n + " 个" : "") + "。" + (nx ? "还没完，接着看下面打开的卡。" : ""));
+        manualMsg("第一步好了：" + lib.card.name + " 已存进卡库，世界书 " + lib.entries.length + " 条" + (added ? "，开场白 " + added + " 个" : "") + (n ? "，开场点子 " + n + " 个" : "") + "。" + (nx || n ? "还没完，接着看下面打开的卡。" : ""));
         await drawLib(); await drawStyles(); await drawStyleSelect();
-        openCard(lib.id, false, nx ? "下一步" + (copied ? "的提示词已经复制好了。" : "：点「复制下一步提示词」。") + nx.say + "点子现在还只是点子，写成正文之后才会出现在导出的卡里。" : "");
+        openCard(lib.id, false, nx ? "下一步" + (copied ? "的提示词已经复制好了。" : "：点「复制下一步提示词」。") + nx.say + "点子现在还只是点子，写成正文之后才会出现在导出的卡里。" : n ? "下一步：在下面的点子里勾上想要的，再点「复制下一步提示词」，发给 AI 把它们写成正文。写成正文之后才会出现在导出的卡里。" : "");
       } catch (e) { manualMsg(errText(e)); }
     };
 

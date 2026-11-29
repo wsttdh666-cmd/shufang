@@ -315,7 +315,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="hint">AI 会贴着这本书帮你想一批开场（原著里的关键时刻、IF 线、平行世界、日常和重头戏都有）。在酒馆里左右滑动切换开场白时，世界书里属于那条线的条目自动跟着换。</p>
     <div class="grid">
       <label for="csAiN">让 AI 想几个<input type="number" id="csAiN" min="0" max="20" value="10" inputmode="numeric"></label>
-      <label for="csLen">每个开场白多长<select id="csLen"><option value="short">短：300–500 字</option><option value="std">标准：600–900 字</option><option value="long">长：1000–1500 字</option></select></label>
+      <label for="csLen">每个开场白多长<select id="csLen"><option value="short">短：400–600 字</option><option value="std">标准：800–1200 字</option><option value="long">长：1500–2500 字</option></select></label>
     </div>
     <label for="csAiHow">AI 想出来之后<select id="csAiHow"><option value="write">直接全写出来，让它发挥</option><option value="pick">先给我看点子，我挑了再写</option></select></label>
     <label for="csFocus">想要的方向（可不填）<input type="text" id="csFocus" autocomplete="off" placeholder="比如：感情向多一点；来两个搞笑的；别太虐"></label>
@@ -339,7 +339,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <div class="row fill"><button class="primary" id="cardGo">开始生成</button></div>
     </div>
     <div id="csManualBox" hidden style="display:flex;flex-direction:column;gap:10px">
-      <p class="hint">分两步，免得 AI 一次写不完。第一步：点下面复制提示词，发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT），把它的回复整段粘回下面，得到设定、世界书和一批开场点子。第二步：在打开的卡里勾好想要的开场，再复制一次提示词让它写正文。</p>
+      <p class="hint">分几步走，免得 AI 一次写不完，每一步粘回来之后，下一步的提示词会自动复制好。第一步：点下面复制提示词，发给 Claude、GPT 或 DeepSeek，并把这本书的 TXT 一起发过去（书架上点这本书的“存到手机”或“发送”就能拿到 TXT），把回复整段粘回下面，得到设定、世界书和一批开场点子。之后在同一个对话里接着做：提炼文风（选了才有），再分批把点子写成开场白。点子写成正文之前，导出的卡里只有空白开场。</p>
       <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>复制提示词＋全文</button></div>
       <label for="csPaste">把 AI 的回复粘到这里<textarea id="csPaste" rows="6" placeholder="整段粘进来就行，前后多几句话也没关系"></textarea></label>
       <div class="row fill"><button class="primary" id="csParse">粘好了，存进卡库</button></div>
@@ -371,7 +371,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="hint">存下各本书的文风，复制出来就是 &lt;writing_style&gt; 标签包着的一段，可以贴进酒馆预设，也可以在做卡时带进卡里。</p>
     <div class="row fill"><button class="small" id="csStyleApi">从选中的书提炼（接口）</button><button class="small" id="csStyleManual">从书提炼（手动）</button><button class="small" id="csStyleNew">空白新建</button></div>
     <div id="csStyleManualBox" hidden style="display:flex;flex-direction:column;gap:8px">
-      <p class="hint">提示词已复制。发给 AI 并附上这本书的 TXT，把回复粘回来：</p>
+      <p class="hint">提示词已复制。发给 AI 并附上这本书的 TXT，它会回一整段 &lt;writing_style&gt;，原样粘回来：</p>
       <textarea id="csStylePaste" rows="5" placeholder="把 AI 的回复粘到这里"></textarea>
       <div class="row fill"><button class="primary small" id="csStyleSave">存进文风库</button></div>
     </div>
@@ -710,12 +710,12 @@ function parseJson(s){
   if (a<0 || b<=a) throw {code:"invalid_json"};
   try { return JSON.parse(s.slice(a,b+1)); } catch(e){ throw {code:"invalid_json"}; }
 }
-async function apiText(prompt, p = prof()){
+async function apiText(prompt, p = prof(), temp = 0.4){
   const base = String((p && p.api_base) || "").replace(/\/+$/,"");
   if (!base || !p.api_key || !p.model) throw {code:"nokey"};
   const url = /\/chat\/completions$/.test(base) ? base : base + "/chat/completions";
   const r = await http(url, {method:"POST", timeout:300000, headers:{Authorization:"Bearer "+p.api_key},
-    json:{model:p.model, temperature:0.4, messages:[{role:"user", content:prompt}]}});
+    json:{model:p.model, temperature:temp, messages:[{role:"user", content:prompt}]}});
   if (r.status < 200 || r.status >= 300){
     const d = typeof r.data === "string" ? r.data : JSON.stringify(r.data);
     throw {code: r.status===429?"rate_limited" : (r.status===401||r.status===403)?"auth" : r.status===404?"notfound" : "upstream_error", detail:"HTTP "+r.status+" "+String(d).slice(0,200)};
@@ -936,7 +936,7 @@ function renderShelf(){
     if (b.url){ const go=el("button","small"+(b.kind==="catalog"?" primary":""),"打开导书"); go.onclick=()=>{ show("export"); $("bkInput").value=b.url; $("bkRecognize").click(); }; row.append(go); }
     if (b.kind==="catalog") mk.hidden = true;
     else { const rd=el("button","small primary","阅读"); rd.onclick=()=>openReader(b); row.append(rd); }
-    mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name; cardInfo(); if (window.CS) CS.refresh(); };
+    mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name.replace(/\s*[（(]\s*\d+\s*章\s*[）)]\s*$/,""); cardInfo(); if (window.CS) CS.refresh(); };
     const out = act => async () => { try{ const m = await fileOut(act, safe(b.name)+".txt", await bookText(b.id)); if (m) $("shelfMsg").textContent = m; }catch(e){ $("shelfMsg").textContent = "没成功："+(e.message||e); } };
     sv.onclick = out("save"); sh.onclick = out("share");
     del.onclick = async () => { if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="再点一次确认删除"; return; } await bookDel(b.id); loadBooks(); };
@@ -1007,7 +1007,7 @@ $("importFile").onchange = async ev => {
     catch(e){ $("shelfMsg").textContent = f.name+" 导入失败："+(e.message||e); } }
   if (ok) $("shelfMsg").textContent = "导入了 "+ok+" 本。"+mergedMsg; ev.target.value=""; loadBooks();
 };
-$("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").value); if (b) $("cardName").value=b.name; cardInfo(); };
+$("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").value); if (b) $("cardName").value=b.name.replace(/\s*[（(]\s*\d+\s*章\s*[）)]\s*$/,""); cardInfo(); };
 function cardInfo(){
   const b=BOOKS.find(x=>x.id===$("cardBook").value); if (!b){ $("cardInfo").textContent=""; return; }
   const n = Math.ceil(b.chars/(+$("cSize").value||20000));

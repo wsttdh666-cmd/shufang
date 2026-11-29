@@ -581,8 +581,7 @@
   };
   $("bkLogoutBtn").onclick = async () => {
     const site = SITES[plat];
-    if ($("bkLogoutBtn").dataset.sure !== "1"){ $("bkLogoutBtn").dataset.sure = "1"; $("bkLogoutBtn").textContent = "再点一次确认"; return; }
-    $("bkLogoutBtn").dataset.sure = ""; $("bkLogoutBtn").textContent = "退出登录";
+    if (!await askSure("退出登录？", "退出")) return;
     try { await Capacitor.nativePromise("AppTools", "logout", {url:site.check, domain:site.logout}); } catch(e){}
     jjNickCache = null;
     drawPlat();

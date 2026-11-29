@@ -1581,8 +1581,8 @@
       const edit = el("button", "small", "编辑");
       edit.onclick = () => openSrcForm(s);
       const del = el("button", "small", "删除");
-      del.onclick = () => {
-        if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "确认删除"; return; }
+      del.onclick = async () => {
+        if (!await askSure("删除站点「" + (s.name || "未命名") + "」？")) return;
         sources = sources.filter(x => x.id !== s.id);
         saveSources();
         if (editingSrc === s.id) closeSrcForm();
@@ -1659,14 +1659,8 @@
     }
   };
 
-  $("srcReset").onclick = () => {
-    if ($("srcReset").dataset.sure !== "1") {
-      $("srcReset").dataset.sure = "1";
-      $("srcReset").textContent = "确认恢复？";
-      return;
-    }
-    $("srcReset").dataset.sure = "";
-    $("srcReset").textContent = "恢复默认";
+  $("srcReset").onclick = async () => {
+    if (!await askSure("站点列表恢复成默认的？自己加的会清掉。", "恢复")) return;
     sources = DEFAULT_SOURCES.map(s => Object.assign({}, s));
     saveSources();
     closeSrcForm();

@@ -23,7 +23,8 @@
   const styleList = async () => (await kvList(K_STYLE)).sort((a, b) => b.created - a.created);
   // 同一本书再提炼一次：更新原来那条，不在文风库里堆同名的
   async function styleUpsert(name, book, text) {
-    const all = await styleList(), old = all.find(x => x.name === name && x.book === book) || (book ? all.find(x => x.book === book) : null);
+    book = srcName(book); name = sName(name) || book || "未命名";
+    const all = await styleList(), old = all.find(x => sName(x.name) === name && srcName(x.book) === book);        // 同名同书才更新，别的一律新建，不盖掉手改过的
     await stylePut(old ? Object.assign(old, { name, text, created: Date.now() }) : { id: newId("s"), created: Date.now(), name, book, text });
   }
 
@@ -69,7 +70,7 @@
     form.lines.forEach((ln, i) => {
       const d = el("div", "csline");
       const r1 = el("div", "row fill");
-      const name = el("input"); name.type = "text"; name.value = ln.label; name.maxLength = 16; name.placeholder = "起个名字，比如：初遇"; name.style.flex = "1";
+      const name = el("input"); name.type = "text"; name.value = ln.label; name.maxLength = 16; name.placeholder = "名字，比如：初遇"; name.style.flex = "1";
       name.setAttribute("aria-label", "我指定的第 " + (i + 1) + " 个开场的名字");
       name.oninput = () => { ln.label = name.value; saveForm(); };
       const del = el("button", "small", "删掉"); del.style.flex = "0 0 auto";
@@ -89,8 +90,8 @@
     const sel = $("csStyle"), cur = form.style; sel.textContent = "";
     const add = (v, t) => { const o = el("option", null, t); o.value = v; sel.append(o); };
     add("", "不带文风");
-    add("auto", "顺便提炼这本书的文风，带进卡里");
-    for (const s of list) add(s.id, "文风库：" + s.name);
+    add("auto", "提炼这本书的文风");
+    for (const s of list) add(s.id, "文风库：" + (sName(s.name) || "未命名"));
     sel.value = [...sel.options].some(o => o.value === cur) ? cur : "";
     form.style = sel.value;
   }
@@ -106,6 +107,12 @@
     const warn = checkForm(readForm()); $("csWarn").hidden = !warn; $("csWarn").textContent = warn || "";
     const b = BOOKS.find(x => x.id === $("cardBook").value);
     $("csCopyFull").hidden = !(b && b.chars <= 60000);
+    // 文风库“新建”里的选书和篇幅
+    const sb = $("csStyleBook"), cur = sb.value || $("cardBook").value; sb.textContent = "";
+    if (!BOOKS.length) add2(sb, "", "书架是空的");
+    for (const x of BOOKS) add2(sb, x.id, x.name);
+    if (BOOKS.some(x => x.id === cur)) sb.value = cur;
+    $("csStyleSize2").value = $("csStyleSize").value;
   }
   function readForm() {
     const names = new Set(["空白开场"]);
@@ -117,10 +124,10 @@
     };
   }
   function checkForm(o) {
-    if (o.role === "replace" && !o.who) return "选了“顶替书里的一个人”，要写上顶替谁。";
-    if (o.type === "single" && o.role === "replace" && !o.char) return "单人卡又要顶替书里的人时，请在上面“做成角色卡的角色”里写清 AI 演谁（不能和你顶替的是同一个人）。想让 AI 演所有人，就把卡的类型改成世界卡。";
-    if (o.type === "single" && o.role === "replace" && o.char === o.who) return "单人卡里 AI 演的角色和你要顶替的是同一个人。要么换一个角色给 AI 演，要么把卡的类型改成世界卡。";
-    if (!o.aiN && !o.lines.length && !o.blank) return "一个开场白都没有：让 AI 想几个，或者自己指定一个，或者勾上空白开场白。";
+    if (o.role === "replace" && !o.who) return "写上顶替谁。";
+    if (o.type === "single" && o.role === "replace" && !o.char) return "单人卡要顶替书里的人时，先写清 AI 演谁；想让 AI 演所有人就选世界卡。";
+    if (o.type === "single" && o.role === "replace" && o.char === o.who) return "AI 演的和你顶替的是同一个人。换一个，或改成世界卡。";
+    if (!o.aiN && !o.lines.length && !o.blank) return "至少要有一个开场白。";
     return "";
   }
   // 接口模式写完基础设定之后还要调几次模型：想点子 1 + 每个要写的开场白 1
@@ -192,7 +199,10 @@ ${sec.join("\n\n")}
     if (n) { name = n[1].trim(); t = t.slice(n[0].length).trim(); }
     return { name, text: t };
   }
-  const styleName = (picked, book) => !picked ? "《" + book + "》" : picked.indexOf("《" + book + "》") >= 0 ? picked : picked + "（《" + book + "》）";
+  // 文风的名字只留名字本身（跳跳糖），哪本书来的另存在 book 里，列表上单独一行显示
+  const srcName = b => String(b || "").trim().replace(/^《([^《》]*)》$/, "$1").replace(/\s*[（(]\s*\d+\s*章\s*[）)]\s*$/, "").trim();
+  const sName = n => { const t = String(n || "").replace(/\s*[（(]\s*(来自)?《[^》]*》\s*[）)]\s*$/, "").trim(), m = t.match(/^《([^《》]*)》$/); return m ? srcName(m[1]) : t; };
+  const styleName = (picked, book) => sName(picked) || srcName(book) || "未命名";
 
   const whoIsChar = o => o.type === "single"
     ? `这是一张单人卡。AI 扮演的角色（{{char}}）是「${o.char || "出场最多的主要人物"}」。`
@@ -496,10 +506,10 @@ ${ideaSpec(o, n, have)}
     return lib;
   }
   function nextStep(lib) {
-    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true, lib.opts.styleSize), say: "现在是第 2 步，提炼文风。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" };
+    if (lib.todoStyle) return { kind: "style", text: manualStylePrompt(lib.book, true, lib.opts.styleSize), say: "第 2 步（提炼文风）的提示词已复制，发给 AI，回复粘到下面。" };
     const ps = arr(lib.ideas).filter(d => d.picked !== false); if (!ps.length) return null;
     const batch = ps.slice(0, BATCH_N[lib.opts.len] || 3);
-    return { kind: "write", text: manualWritePrompt(lib, batch), say: "现在是第 3 步，写开场白，这一批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") };
+    return { kind: "write", text: manualWritePrompt(lib, batch), say: "第 3 步的提示词已复制，这批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI，回复粘到下面。" + (ps.length > batch.length ? "还剩 " + (ps.length - batch.length) + " 个。" : "") };
   }
   const matFromLib = lib => lib.entries.filter(e => e.line == null).slice(0, 40).map(e => e.content.slice(0, 300)).join("\n");
 
@@ -675,8 +685,8 @@ ${ideaSpec(o, n, have)}
   const noCmt = v => String(v || "").replace(/--+/g, "—").replace(/[<>$`]/g, "").replace(/\{\{|\}\}/g, "").replace(/\s+/g, " ").trim();
   // 每个开场白开头放两行看不见的注释：标题和一句话。标题那行同时是这条线专属设定的触发词
   const titleKey = label => "<!-- title: " + noCmt(label) + " -->";
-  const styleBlock = st => /<usage>|<voice>|<craft>/.test(st.text) ? "<writing_style>\n\n[" + String(st.name).replace(/[\[\]]/g, "") + "]\n\n" + st.text.trim() + "\n\n</writing_style>"
-    : '<writing_style name="' + String(st.name).replace(/"/g, "") + '">\n' + st.text.trim() + "\n</writing_style>";
+  const styleBlock = st => /<usage>|<voice>|<craft>/.test(st.text) ? "<writing_style>\n\n[" + sName(st.name).replace(/[\[\]]/g, "") + "]\n\n" + st.text.trim() + "\n\n</writing_style>"
+    : '<writing_style name="' + sName(st.name).replace(/"/g, "") + '">\n' + st.text.trim() + "\n</writing_style>";
   // 人设模板里没填的项不占世界书的字数：去掉空值的行和落空的上级键
   function yamlTrim(text) {
     let ls = String(text || "").split(/\r?\n/).map(l => l.replace(/\s+#\s.*$/, "")).filter(l => !/^\s*(-|[\w一-龥]+:)\s*(""|''|“\s*”|"\s*"|"“\s*”")\s*$/.test(l));
@@ -814,27 +824,31 @@ ${ideaSpec(o, n, have)}
     } catch (e) { }
   }
   const writtenN = lib => lib.card.greetings.filter(g => str(g.text)).length;
+  function closeCard() { openTok++; $("csCard").hidden = true; $("csLib").hidden = false; $("csStyles").hidden = false; }
   async function drawLib() {
     const list = await cardList();
     const box = $("csLibList"); box.textContent = ""; freeUrls("lib");
     $("csLibCount").textContent = list.length ? list.length + " 张" : "";
-    if (!list.length) { box.append(el("p", "hint", "还没有卡。在上面选一本书做一张，做好的卡都会存在这里，可以换图、修改、导出。")); return; }
+    const say = t => { $("csLibMsg").textContent = t || ""; };
+    if (!list.length) { box.append(el("p", "hint", "还没有卡，去“制卡”做一张。")); return; }
     for (const c of list) {
       const d = el("div", "item"), w = el("div", "cscard"), img = el("img"), bd = el("div", "bd");
-      img.alt = c.card.name + " 的封面"; thumb(img, c.id, c.card.name, "lib");
-      bd.append(el("div", "t", c.card.name));
+      img.alt = ""; thumb(img, c.id, c.card.name, "lib"); img.onclick = () => openCard(c.id);
       const todo = arr(c.ideas).length;
-      bd.append(el("div", "s", ["来自《" + c.book + "》", c.src, c.opts.type === "world" ? "世界卡" : "单人卡", writtenN(c) + " 个开场白" + (todo ? "，" + todo + " 个点子待写" : ""), "世界书 " + c.entries.length + " 条", new Date(c.created).toLocaleDateString()].filter(Boolean).join(" · ")));
-      const row = el("div", "row"), open = el("button", "small primary", "打开"), png = el("button", "small", "存 PNG"), del = el("button", "small", "删除");
+      bd.append(el("div", "t", c.card.name), el("div", "src", "来源：《" + srcName(c.book) + "》"), el("div", "s", writtenN(c) + " 个开场白" + (todo ? " · " + todo + " 个点子待写" : "")));
+      const row = el("div", "acts"), open = el("button", "small primary", "打开"), png = el("button", "small", "存 PNG"), js = el("button", "small", "存 JSON"), del = el("button", "small", "删除");
       open.onclick = () => openCard(c.id);
-      png.onclick = async () => { png.disabled = true; try { $("csLibMsg").textContent = await fileOut("save", safe(c.card.name) + "_角色卡.png", await cardPng(c, null)); } catch (e) { $("csLibMsg").textContent = "没存成：" + errText(e); } png.disabled = false; };
+      const out = (b, fn) => async () => { b.disabled = true; try { const [n, dta] = await fn(); say(await fileOut("save", n, dta)); } catch (e) { say("没存成：" + errText(e)); } b.disabled = false; };
+      png.onclick = out(png, async () => [safe(c.card.name) + "_角色卡.png", await cardPng(c, null)]);
+      js.onclick = out(js, async () => [safe(c.card.name) + "_角色卡.json", JSON.stringify(build(c, null).v2, null, 2)]);
       del.onclick = async () => {
-        if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "确认删除"; return; }
-        if (busy === c.id) { $("csLibMsg").textContent = "这张卡正在写开场白，写完再删。"; del.dataset.sure = ""; del.textContent = "删除"; return; }
+        if (busy === c.id) { say("这张卡正在写开场白，写完再删。"); return; }
+        if (!await askSure("删除角色卡「" + c.card.name + "」？")) return;
+        if (busy === c.id) { say("这张卡正在写开场白，写完再删。"); return; }
         del.disabled = true;
-        await kvDel(K_CARD + c.id); await kvDel(K_IMG + c.id); await kvDel(K_MAT + c.id); if ($("csCard").dataset.id === c.id) $("csCard").hidden = true; drawLib();
+        await kvDel(K_CARD + c.id); await kvDel(K_IMG + c.id); await kvDel(K_MAT + c.id); if ($("csCard").dataset.id === c.id) closeCard(); drawLib();
       };
-      row.append(open, png, del); bd.append(row); w.append(img, bd); d.append(w); box.append(d);
+      row.append(open, png, js, del); w.append(img, bd); d.append(w, row); box.append(d);
     }
   }
 
@@ -845,10 +859,11 @@ ${ideaSpec(o, n, have)}
     const box = $("csCard");
     const [lib, styles] = await Promise.all([cardGet(id), styleList()]);     // 要用的东西先读齐，下面一口气画完
     if (tok !== openTok) return;                                             // 期间又点开了别的卡，这次作废
-    if (!lib) { box.hidden = true; return; }
+    if (!lib) { closeCard(); return; }
     if (!Array.isArray(lib.ideas)) lib.ideas = [];
     const y = window.scrollY, wasOpen = keep ? new Set([...box.querySelectorAll("details[data-k]")].filter(d => d.open).map(d => d.dataset.k)) : new Set();
     box.textContent = ""; box.hidden = false; box.dataset.id = id; freeUrls("card");
+    $("csLib").hidden = true; $("csStyles").hidden = true;          // 打开一张卡时整页只看这张卡，点“返回”回到列表
     const warn = el("p", "note warn", ""); warn.hidden = true;
     const save = async () => {
       lib.rev = revNow();
@@ -863,9 +878,9 @@ ${ideaSpec(o, n, have)}
       t.onchange = () => { on(t.value); save(); };
       lb.append(t); return lb;
     };
-    const head = el("div", "row fill"), h = el("h2", null, "卡：" + lib.card.name), close = el("button", "small", "收起");
-    h.style.flex = "1"; close.style.flex = "0 0 auto"; close.onclick = () => { box.hidden = true; }; head.append(h, close); box.append(head, warn);
-    box.append(el("p", "hint", "来自《" + lib.book + "》" + (lib.src ? " · " + lib.src : "") + " · " + (lib.mode === "manual" ? "手动做的" : "接口做的") + "。改完自动保存。"));
+    const head = el("div", "row"), h = el("h2", null, lib.card.name), close = el("button", "small", "‹ 返回");
+    h.style.cssText = "flex:1;margin:0;min-width:0;overflow-wrap:anywhere"; close.style.flex = "0 0 auto"; close.onclick = () => { closeCard(); window.scrollTo(0, 0); }; head.append(close, h); box.append(head, warn);
+    const srcLine = el("div", "src", "来源：《" + srcName(lib.book) + "》"), auto = el("span", "hint", "　改动自动保存"); srcLine.append(auto); box.append(srcLine);
 
     const top = el("div", "cscard"), img = el("img"), bd = el("div", "bd"); img.alt = "封面"; thumb(img, id, lib.card.name, "card");
     const pick = el("input"); pick.type = "file"; pick.accept = "image/*"; pick.hidden = true;
@@ -880,12 +895,12 @@ ${ideaSpec(o, n, have)}
     const mkStep = (no, title, state, desc) => {
       const d = el("div", "step " + state), n = el("div", "no", state === "done" ? "✓" : String(no)), b = el("div", "bd");
       n.setAttribute("aria-hidden", "true");
-      b.append(el("div", "t", "第 " + no + " 步　" + title + (state === "done" ? "（已完成）" : state === "now" ? "（现在做这步）" : state === "skip" ? "（没做）" : "")));
+      b.append(el("div", "t", title + (state === "now" ? "（现在做这步）" : state === "skip" ? "（没做）" : "")));
       if (desc) b.append(el("div", "s", desc));
       d.append(n, b); return { d, b };
     };
 
-    const baseBox = el("details"), bsum = el("summary", null, "基础设定（描述、性格、背景、示例对话、标签）"); baseBox.dataset.k = "base";
+    const baseBox = el("details"), bsum = el("summary", null, "基础设定"); baseBox.dataset.k = "base";
     baseBox.append(bsum,
       field("角色描述（description）", lib.card.description, 8, v => { lib.card.description = v; }),
       field("性格 / 基调（personality）", lib.card.personality, 2, v => { lib.card.personality = v; }),
@@ -895,26 +910,26 @@ ${ideaSpec(o, n, have)}
     box.append(baseBox);
     if (lib.card.persona || lib.opts.role === "replace") {
       box.append(el("h2", null, "你的 User 人设" + (lib.opts.who ? "（" + lib.opts.who + "）" : "")));
-      box.append(el("p", "hint", "你顶替的是书里的人物，这是按书整理出来的人设。书里没写到的项空着，可以自己补。"));
-      const pf = field("人设（可以直接改）", lib.card.persona, 12, v => { lib.card.persona = v; });
+      const pf = field("人设", lib.card.persona, 12, v => { lib.card.persona = v; });
       const pta = pf.querySelector("textarea"); pta.style.fontFamily = "ui-monospace, monospace"; pta.style.fontSize = "13px"; pta.spellcheck = false;
       const prow = el("div", "row fill"), cp = el("button", "primary small", "复制人设");
-      cp.onclick = async () => { cp.textContent = (await copyText(pta.value || "")) ? "已复制" : "复制失败，长按上面的文字自己复制"; setTimeout(() => { cp.textContent = "复制人设"; }, 1500); };
+      cp.onclick = async () => { cp.textContent = (await copyText(pta.value || "")) ? "已复制" : "复制失败"; setTimeout(() => { cp.textContent = "复制人设"; }, 1500); };
       prow.append(cp);
       const pbl = el("label", "ckline"), pbx = el("input"); pbx.type = "checkbox"; pbx.checked = lib.opts.personaInBook !== false;
       pbx.onchange = () => { lib.opts.personaInBook = pbx.checked; save(); };
-      pbl.append(pbx, el("span", null, "导出时把它放进世界书（蓝灯），不用再手动贴到 User 设定里"));
-      const rp = el("button", "small", "复制提示词：让 AI 重写人设和经历");
-      rp.onclick = async () => { rp.textContent = (await copyText(manualPersonaPrompt(lib))) ? "已复制，发给 AI，把回复粘到上面“制作步骤”里的粘贴框" : "复制失败"; setTimeout(() => { rp.textContent = "复制提示词：让 AI 重写人设和经历"; }, 4000); };
+      pbl.append(pbx, el("span", null, "导出时放进世界书"));
+      const rp = el("button", "small", "让 AI 重写（复制提示词）");
+      rp.onclick = async () => { rp.textContent = (await copyText(manualPersonaPrompt(lib))) ? "已复制，回复粘到上面的框里" : "复制失败"; setTimeout(() => { rp.textContent = "让 AI 重写（复制提示词）"; }, 3000); };
       prow.append(rp);
       box.append(pf, prow, pbl);
       if (!Array.isArray(lib.history)) lib.history = [];
       box.append(el("h2", null, "原著经历（" + lib.history.length + " 段）"));
-      box.append(el("p", "hint", "会随时间线变的事放在这里，不放进人设。导出时每一段是一条世界书条目：每个开场白可以选“原著经历带到哪一段”，选到的那几段只在那个开场白下生效。想玩偏离原著的线，就选“不带”。"));
+      box.append(el("p", "hint", "每个开场白可以选带到哪一段，偏离原著的线选“不带”。"));
       lib.history.forEach((h, k) => {
         const d = el("details"), m = el("summary", null, (k + 1) + " · " + h.stage); d.dataset.k = "h:" + k;
         const rm = el("button", "small", "删掉这一段");
         rm.onclick = async () => {
+          if (!await askSure("删除「" + h.stage + "」这一段？")) return;
           rm.disabled = true; lib.history.splice(k, 1);
           for (const g of lib.card.greetings) if ((+g.until || 0) > k) g.until = (+g.until || 0) - 1;      // 后面的段往前挪一位，开场白选的“带到哪一段”跟着挪
           await redraw();
@@ -929,7 +944,7 @@ ${ideaSpec(o, n, have)}
 
     /* ── 开场白 ── */
     box.append(el("h2", null, "开场白（" + writtenN(lib) + " 个）"));
-    if (!lib.card.greetings.some(g => g.kind !== "blank" && str(g.text))) box.append(el("p", "hint", lib.ideas.length ? "还没有写好的开场白。在下面的点子里勾几个让 AI 写。" : "还没有写好的开场白。让 AI 想一批点子，或者自己加一个。"));
+    if (!lib.card.greetings.some(g => g.kind !== "blank" && str(g.text))) box.append(el("p", "hint", "还没有写好的。"));
     lib.card.greetings.forEach((g, i) => {
       const d = el("details"), m = el("summary", null, (i + 1) + " · " + g.label + "（" + (KIND_SHORT[g.kind || ""] || "自写") + "）");
       d.dataset.k = "g:" + g.label;
@@ -944,7 +959,7 @@ ${ideaSpec(o, n, have)}
       d.append(field("目录里的一句话", g.teaser, 0, v => { g.teaser = v.trim().slice(0, 60); }));
       if (arr(lib.history).length) {
         const ul = el("label", null, "原著经历带到哪一段"), us = el("select");
-        add2(us, "0", "不带（偏离原著的线、平行世界）");
+        add2(us, "0", "不带");
         lib.history.forEach((h, k) => add2(us, String(k + 1), "带到第 " + (k + 1) + " 段：" + h.stage));
         us.value = String(Math.min(lib.history.length, +g.until || 0));
         us.onchange = () => { g.until = +us.value; save(); };
@@ -955,7 +970,7 @@ ${ideaSpec(o, n, have)}
       const n = lib.entries.filter(e => e.line === i).length;
       const row = el("div", "row"), rm = el("button", "small", "删掉这个开场白");
       rm.onclick = async () => {
-        if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = n ? "确认删除（连同它专属的 " + n + " 条设定）" : "确认删除"; return; }
+        if (!await askSure("删除开场白「" + g.label + "」" + (n ? "和它专属的 " + n + " 条设定" : "") + "？")) return;
         rm.disabled = true;
         lib.card.greetings.splice(i, 1);
         lib.entries = lib.entries.filter(e => e.line !== i).map(e => (e.line != null && e.line > i) ? Object.assign(e, { line: e.line - 1 }) : e);
@@ -963,7 +978,7 @@ ${ideaSpec(o, n, have)}
       };
       row.append(el("span", "hint", "专属设定 " + n + " 条"), rm); d.append(row); box.append(d);
     });
-    const gRow = el("div", "row fill"), addG = el("button", "small", "＋ 加一个空白的，自己写");
+    const gRow = el("div", "row fill"), addG = el("button", "small", "＋ 加空白开场");
     addG.onclick = async () => {
       addG.disabled = true;
       putGreeting(lib, { label: uniq("我写的开场", namesOf(lib)), kind: "", note: "", teaser: "", text: "" }); await redraw();
@@ -973,7 +988,7 @@ ${ideaSpec(o, n, have)}
     ixl.append(ix, el("span", null, "导出时第一页放开场目录"));
     const jl = el("label", "ckline"), jx = el("input"); jx.type = "checkbox"; jx.checked = lib.opts.jump !== false;
     jx.onchange = () => { lib.opts.jump = jx.checked; save(); };
-    jl.append(jx, el("span", null, "目录可以点着跳转（酒馆要装了酒馆助手；没装就别勾，目录是纯文字）"));
+    jl.append(jx, el("span", null, "目录可点击跳转（需酒馆助手）"));
     gRow.append(addG); box.append(gRow, ixl, jl);
 
     /* ── 点子工坊：AI 想的、还没写的开场 ── */
@@ -983,10 +998,10 @@ ${ideaSpec(o, n, have)}
     stepSec.append(wmsg);
     const pickedN = lib.ideas.filter(d0 => d0.picked !== false).length, realW = lib.card.greetings.filter(g => g.kind !== "blank" && str(g.text)).length;
     const st2 = lib.todoStyle ? "now" : lib.style ? "done" : "skip", st3 = lib.todoStyle ? "todo" : lib.ideas.length ? "now" : realW ? "done" : "todo";
-    const s1 = mkStep(1, "定大纲", "done", "角色卡的基础设定、世界书 " + lib.entries.length + " 条" + (lib.card.persona ? "、User 人设" + (arr(lib.history).length ? "和 " + lib.history.length + " 段原著经历" : "") : "") + "、开场点子。要重做这一步，回到最上面重新复制提示词。");
-    const s2 = mkStep(2, "提炼文风", st2, lib.style ? "现在带的文风：" + lib.style.name + "。想换一版可以重新提炼。" : lib.todoStyle ? "让 AI 把这本书的写法提炼成一份文风预设，后面写开场白时照着它写。" : "这张卡没带文风。想要的话可以现在提炼。");
-    const s3 = mkStep(3, "写开场白", st3, "已经写好 " + realW + " 个；勾着还没写的 " + pickedN + " 个；没勾的点子 " + (lib.ideas.length - pickedN) + " 个。勾上想要的点子，分批让 AI 写成正文。");
-    const s4 = mkStep(4, "导出", (st2 !== "now" && st3 === "done") ? "now" : "todo", "存成 PNG 卡或 JSON 卡，导进酒馆。点子没写成正文的不会进卡里。");
+    const s1 = mkStep(1, "定大纲", "done", "设定、世界书 " + lib.entries.length + " 条" + (lib.card.persona ? "、User 人设" : ""));
+    const s2 = mkStep(2, "提炼文风", st2, lib.style ? "已带：" + sName(lib.style.name) : "");
+    const s3 = mkStep(3, "写开场白", st3, "写好 " + realW + " 个 · 待写 " + lib.ideas.length + " 个" + (lib.ideas.length ? "（勾了 " + pickedN + " 个）" : ""));
+    const s4 = mkStep(4, "导出", (st2 !== "now" && st3 === "done") ? "now" : "todo", "");
     stepSec.append(s1.d, s2.d, s3.d, s4.d);
     const ib = el("div", "list"), cks = [];
     lib.ideas.forEach((d0, i) => {
@@ -1001,41 +1016,41 @@ ${ideaSpec(o, n, have)}
       rm.onclick = async () => { rm.disabled = true; lib.ideas.splice(i, 1); await redraw(); };
       r.append(ck, bd2, rm); ib.append(r);
     });
-    if (!lib.ideas.length) ib.append(el("p", "hint", "没有待写的点子。可以让 AI 再想一批，或者自己加。"));
+    if (!lib.ideas.length) ib.append(el("p", "hint", "没有待写的点子。"));
     s3.b.append(ib);
     const picked = () => lib.ideas.filter(d0 => d0.picked !== false);
     const per = BATCH_N[lib.opts.len] || 4;
     const w1 = el("div", "row fill"), w2 = el("div", "row fill"), w3 = el("div", "row fill");
     const bWriteApi = el("button", "primary", "接口写勾选的"), bWriteCopy = el("button", null, "复制这步提示词");
     const bIdeaApi = el("button", "small", "接口再想 10 个"), bIdeaCopy = el("button", "small", "复制提示词再想");
-    const bAll = el("button", "small", "全选 / 全不选"), bOwn = el("button", "small", "＋ 自己加一个点子");
+    const bAll = el("button", "small", "全选 / 全不选"), bOwn = el("button", "small", "＋ 自己加点子");
     bAll.hidden = !lib.ideas.length; bWriteApi.hidden = !lib.ideas.length; bWriteCopy.hidden = !lib.ideas.length;
     // 第 2 步的按钮：选篇幅、复制提示词（做过了也能再来一次）、跳过
     const zs = el("select"); zs.setAttribute("aria-label", "文风写多长");
     add2(zs, "short", "短：约 1000–1500 token"); add2(zs, "mid", "中：约 3000 token"); add2(zs, "long", "长：约 6000 token");
     zs.value = STYLE_SIZE[lib.opts.styleSize] ? lib.opts.styleSize : "short"; zs.onchange = () => { lib.opts.styleSize = zs.value; save(); };
     const sr2 = el("div", "row fill"), b2 = el("button", lib.todoStyle ? "primary" : null, lib.style ? "复制提示词：重新提炼" : "复制这步提示词");
-    b2.onclick = async () => { say((await copyText(manualStylePrompt(lib.book, true, lib.opts.styleSize))) ? "已复制第 2 步（提炼文风）的提示词。发给 AI（接着之前那个对话），把它回的整段粘到下面的框里。" : "复制失败，可能是系统不让。"); };
+    b2.onclick = async () => { say((await copyText(manualStylePrompt(lib.book, true, lib.opts.styleSize))) ? "已复制，发给 AI，回复粘到下面。" : "复制失败。"); };
     sr2.append(b2);
-    if (lib.todoStyle) { const sk = el("button", null, "跳过这一步"); sk.onclick = async () => { sk.disabled = true; lib.todoStyle = false; await redraw("第 2 步跳过了，这张卡先不带文风，之后随时可以回来提炼。"); }; sr2.append(sk); }
+    if (lib.todoStyle) { const sk = el("button", null, "跳过"); sk.onclick = async () => { sk.disabled = true; lib.todoStyle = false; await redraw("已跳过，想要时再回来提炼。"); }; sr2.append(sk); }
     s2.b.append(zs, sr2);
     const b4 = el("button", "small", "去导出"); b4.onclick = () => { const h2 = [...box.querySelectorAll("h2")].find(x => x.textContent === "导出"); if (h2) h2.scrollIntoView({ block: "start" }); };
     s4.b.append(b4);
     w1.append(bWriteApi, bWriteCopy); w2.append(bIdeaApi, bIdeaCopy); w3.append(bAll, bOwn);
     bAll.onclick = () => { const on = picked().length < lib.ideas.length; lib.ideas.forEach((d0, k) => { d0.picked = on; cks[k].checked = on; }); save(); };
-    const needKey = () => { const p = prof(); if (!p || !p.api_base || !p.api_key || !p.model) { say(ERR.nokey || "先到“密钥”里填好模型接口，或者用“复制提示词”的办法。"); return false; } return true; };
+    const needKey = () => { const p = prof(); if (!p || !p.api_base || !p.api_key || !p.model) { say(ERR.nokey || "先到“密钥”里填好模型接口。"); return false; } return true; };
     const getMat = async () => { let m = ""; try { m = await kvGet(K_MAT + id); } catch (e) { } return (typeof m === "string" && m) || matFromLib(lib); };
     const lock = on => { for (const c of box.children) if (c !== head && c !== stepSec) c.inert = on; for (const c of stepSec.children) if (c !== wmsg && c !== wh) c.inert = on; };
     bWriteApi.onclick = async () => {
       const ps = picked(); if (!ps.length) { say("先勾上要写的点子。"); return; }
       if (!needKey()) return;
-      if (busy) { say("另一张卡还在写开场白，等它写完再来。"); return; }
+      if (busy) { say("另一张卡还在写，等它写完。"); return; }
       busy = id; lock(true);
       let done = 0, err = null;
       try {
         const mat = await getMat();
         for (const ln of ps) {
-          say("正在写 " + (done + 1) + " / " + ps.length + "：" + ln.label + "。写的时候这张卡先锁着，写好一个存一个。");
+          say("正在写 " + (done + 1) + " / " + ps.length + "：" + ln.label);
           const r = parseJson(await apiText(linePrompt(optsOf(lib), ln, lib.book, { description: lib.card.description }, mat, lib.style, headsOf(lib), lib.history), undefined, 0.9));
           if (!r || !str(r.greeting)) throw { code: "invalid_json" };
           // 中途要是去看了别的卡又回来，页面上已经是新读出来的那份：以库里最新的为准再加，免得互相盖掉
@@ -1045,16 +1060,16 @@ ${ideaSpec(o, n, have)}
         }
       } catch (e) { err = e; }
       busy = null; drawLib();
-      if (box.dataset.id === id && !box.hidden) await openCard(id, true, err ? (done ? "写好了 " + done + " 个，" : "") + "后面的没成：" + errText(err) + " 再点一次接着写。" : "写好了 " + done + " 个开场白，在上面。");
+      if (box.dataset.id === id && !box.hidden) await openCard(id, true, err ? (done ? "写好了 " + done + " 个，" : "") + "后面的没成：" + errText(err) + " 再点一次接着写。" : "写好了 " + done + " 个开场白。");
     };
     bWriteCopy.onclick = async () => {
-      const ps = lib.ideas.filter(d0 => d0.picked !== false); if (!ps.length) { say("先在上面勾上要写的点子。"); return; }
+      const ps = lib.ideas.filter(d0 => d0.picked !== false); if (!ps.length) { say("先勾上要写的点子。"); return; }
       const batch = ps.slice(0, BATCH_N[lib.opts.len] || 3);
-      say((await copyText(manualWritePrompt(lib, batch))) ? "已复制第 3 步的提示词，这一批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI（接着之前那个对话），把回复粘到下面的框里。" + (ps.length > batch.length ? "后面还有 " + (ps.length - batch.length) + " 个，粘回来会自动接着复制下一批。" : "") : "复制失败，可能是系统不让。");
+      say((await copyText(manualWritePrompt(lib, batch))) ? "已复制，这批写 " + batch.length + " 个：" + batch.map(x => x.label).join("、") + "。发给 AI，回复粘到下面。" + (ps.length > batch.length ? "还剩 " + (ps.length - batch.length) + " 个。" : "") : "复制失败。");
     };
     bIdeaApi.onclick = async () => {
       if (!needKey()) return;
-      if (busy) { say("还在写开场白，等它写完再来。"); return; }
+      if (busy) { say("还在写，等它写完。"); return; }
       busy = id; lock(true); say("正在想 10 个新点子…");
       let msg = "";
       try {
@@ -1063,14 +1078,14 @@ ${ideaSpec(o, n, have)}
         cur.ideas = arr(cur.ideas);
         const got = normIdeas(r && r.ideas, namesOf(cur), false); if (!got.length) throw { code: "invalid_json" };
         cur.ideas.push(...got); cur.rev = revNow(); await cardPut(cur);
-        msg = "想了 " + got.length + " 个新点子，加在下面了，勾上想要的再写。";
+        msg = "新点子 " + got.length + " 个。";
       } catch (e) { msg = "没想成：" + errText(e); }
       busy = null; drawLib();
       if (box.dataset.id === id && !box.hidden) await openCard(id, true, msg);
     };
-    bIdeaCopy.onclick = async () => { say((await copyText(manualIdeasPrompt(lib, 10))) ? "已复制。发给 AI，把回复粘到下面。" : "复制失败，可能是系统不让。"); };
+    bIdeaCopy.onclick = async () => { say((await copyText(manualIdeasPrompt(lib, 10))) ? "已复制，发给 AI，回复粘到下面。" : "复制失败。"); };
     const ownBox = el("div", "csline"); ownBox.hidden = true; ownBox.style.display = "none";
-    const on = el("input"); on.type = "text"; on.maxLength = 16; on.placeholder = "名字，比如：雨夜重逢"; on.setAttribute("aria-label", "点子的名字");
+    const on = el("input"); on.type = "text"; on.maxLength = 16; on.placeholder = "名字"; on.setAttribute("aria-label", "点子的名字");
     const ok2 = el("select"); ok2.setAttribute("aria-label", "类型"); for (const k of Object.keys(KIND)) add2(ok2, k, KIND[k]);
     const ot = el("textarea"); ot.rows = 2; ot.placeholder = KIND_HINT.canon; ot.setAttribute("aria-label", "说明");
     ok2.onchange = () => { ot.placeholder = KIND_HINT[ok2.value]; };
@@ -1081,8 +1096,8 @@ ${ideaSpec(o, n, have)}
     };
     ownBox.append(on, ok2, ot, oadd);
     bOwn.onclick = () => { const show = ownBox.hidden; ownBox.hidden = !show; ownBox.style.display = show ? "flex" : "none"; if (show) on.focus(); };
-    const pl = el("label", null, "把 AI 的回复粘到这里（第 2 步的文风、第 3 步的开场白、新想的点子、重写的人设，都认，会自动放到对应的地方）"), pt = el("textarea"), pb = el("button", "primary small", "粘好了，收进卡里");
-    pt.rows = 4; pt.placeholder = "整段粘进来就行"; pl.append(pt);
+    const pl = el("label", null, "AI 的回复"), pt = el("textarea"), pb = el("button", "primary small", "收进卡里");
+    pt.rows = 4; pt.placeholder = "文风、开场白、点子、人设都认，整段粘贴"; pl.append(pt);
     pb.onclick = async () => {
       const raw = pt.value; if (!raw.trim()) { say("先把 AI 的回复粘进来。"); return; }
       try {
@@ -1090,26 +1105,26 @@ ${ideaSpec(o, n, have)}
         const takeStyle = async src => {
           const ps = pickStyle(src); if (ps.text.length < 100) return false;
           lib.style = { name: styleName(ps.name, lib.book), text: ps.text }; lib.todoStyle = false;
-          await styleUpsert(lib.style.name, lib.book, ps.text); msgs.push("文风收下了，叫「" + lib.style.name + "」，也存进了文风库。"); return true;
+          await styleUpsert(lib.style.name, lib.book, ps.text); msgs.push("文风「" + lib.style.name + "」已收下。"); return true;
         };
         let gotStyle = /<writing_style|<usage>|<voice>/.test(raw) ? await takeStyle(raw) : false;
         let v = null; try { v = parseLoose(raw); } catch (e) { if (!gotStyle) throw e; }
         let n = 0, ideas = [];
         if (v) {
           if (!gotStyle && str(v.writing_style)) gotStyle = await takeStyle(str(v.writing_style));
-          if (v.user_persona && personaText(v.user_persona)) { lib.card.persona = personaText(v.user_persona); msgs.push("人设换成新的了。"); gotStyle = true; }
+          if (v.user_persona && personaText(v.user_persona)) { lib.card.persona = personaText(v.user_persona); msgs.push("人设已更新。"); gotStyle = true; }
           const hs = normHistory(v.user_history);
-          if (hs.length) { lib.history = hs; for (const g of lib.card.greetings) g.until = Math.min(hs.length, +g.until || 0); msgs.push("原著经历收下了 " + hs.length + " 段，每个开场白里可以选带到哪一段。"); gotStyle = true; }
+          if (hs.length) { lib.history = hs; for (const g of lib.card.greetings) g.until = Math.min(hs.length, +g.until || 0); msgs.push("原著经历 " + hs.length + " 段已收下。"); gotStyle = true; }
           n = takeLines(lib, v);
           ideas = normIdeas(v.ideas, namesOf(lib), false); lib.ideas.push(...ideas);
         }
-        if (!gotStyle && !n && !ideas.length) throw new Error("回复里没找到开场白（lines）、点子（ideas）或文风。让 AI 按提示词里的格式重新发一次。");
+        if (!gotStyle && !n && !ideas.length) throw new Error("没认出开场白、点子或文风，让 AI 按格式重发一次。");
         if (n) msgs.push("收下了 " + n + " 个开场白。");
-        if (ideas.length) msgs.push("加了 " + ideas.length + " 个新点子，勾上想要的再写。");
+        if (ideas.length) msgs.push("新点子 " + ideas.length + " 个。");
         const nx = nextStep(lib);
-        if (nx) msgs.push((await copyText(nx.text)) ? "下一步的提示词已经复制好了：" + nx.say : "在上面那一步里点「复制这步提示词」继续。");
-        else if (lib.ideas.length) msgs.push("下面还有 " + lib.ideas.length + " 个点子没勾。在第 3 步里勾上想要的，再点「复制这步提示词」。");
-        else if (n) msgs.push("都写完了，可以到下面导出。");
+        if (nx) msgs.push((await copyText(nx.text)) ? nx.say : "接着点“复制这步提示词”。");
+        else if (lib.ideas.length) msgs.push("还有 " + lib.ideas.length + " 个点子没勾。");
+        else if (n) msgs.push("都写完了，可以导出。");
         await redraw(msgs.join(""));
         if (gotStyle) { drawStyles(); drawStyleSelect(); }
       } catch (e) { say(errText(e)); }
@@ -1120,7 +1135,7 @@ ${ideaSpec(o, n, have)}
     /* ── 世界书 ── */
     const st = build(lib, null).stat;
     box.append(el("h2", null, "世界书（" + lib.entries.length + " 条）"));
-    box.append(el("p", "hint", "蓝灯每轮都发；绿灯提到触发词才发。" + (st.bound ? "带〔〕的条目绑在对应的开场白上，切换开场白自动换。" : "")));
+    const lampHint = el("p", "hint"); lampHint.append(el("i", "lamp b"), document.createTextNode("每轮都发　"), el("i", "lamp g"), document.createTextNode("提到触发词才发" + (st.bound ? "　〔〕只在那个开场白下生效" : ""))); box.append(lampHint);
     const eb = el("div", "list");
     lib.entries.forEach((e, i) => {
       const d = el("details"), m = el("summary");
@@ -1142,25 +1157,25 @@ ${ideaSpec(o, n, have)}
       }
       d.append(field("内容", e.content, 5, v => { e.content = v; }));
       const rm = el("button", "small", "删掉这条");
-      rm.onclick = async () => { if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = "确认删掉"; return; } rm.disabled = true; lib.entries.splice(i, 1); await redraw(); };
+      rm.onclick = async () => { if (!await askSure("删除设定「" + e.title + "」？")) return; rm.disabled = true; lib.entries.splice(i, 1); await redraw(); };
       d.append(rm); eb.append(d);
     });
     box.append(eb);
 
     const sl = el("label", null, "文风"), ss = el("select");
-    add2(ss, "", "不带文风"); if (lib.style) add2(ss, "keep", "现在带的：" + lib.style.name);
-    for (const s of styles) add2(ss, s.id, "换成文风库里的：" + s.name);
+    add2(ss, "", "不带文风"); if (lib.style) add2(ss, "keep", "现在带的：" + sName(lib.style.name));
+    for (const s of styles) add2(ss, s.id, "文风库：" + (sName(s.name) || "未命名"));
     ss.value = lib.style ? "keep" : "";
-    ss.onchange = async () => { if (ss.value === "") lib.style = null; else if (ss.value !== "keep") { const s = styles.find(x => x.id === ss.value); if (s) { lib.style = { name: s.name, text: s.text }; lib.todoStyle = false; } } await redraw(); };
+    ss.onchange = async () => { if (ss.value === "") lib.style = null; else if (ss.value !== "keep") { const s = styles.find(x => x.id === ss.value); if (s) { lib.style = { name: sName(s.name) || "未命名", text: s.text }; lib.todoStyle = false; } } await redraw(); };
     sl.append(ss); box.append(sl);
 
     /* ── 导出 ── */
     box.append(el("h2", null, "导出"));
     const wn = writtenN(lib), realN = lib.card.greetings.filter(g => g.kind !== "blank" && str(g.text)).length;
-    if (lib.ideas.length) box.append(el("p", "note warn", "还有 " + lib.ideas.length + " 个点子没写成开场白。现在导出，卡里只有" + (realN ? "已经写好的 " + realN + " 个" : "") + (realN && wn > realN ? "和" : "") + (wn > realN ? "空白开场" : "") + (wn ? "" : "空的开场") + "。想要的先在上面写完再导出。"));
-    const ol = el("label", null, "导出哪些开场白"), os = el("select");
-    add2(os, "", wn > 1 ? "整张卡：全部 " + wn + " 个开场白，切换时自动换设定（酒馆用这个）" : "整张卡");
-    if (wn > 1) lib.card.greetings.forEach((g, k) => { if (str(g.text)) add2(os, String(k), "只要「" + g.label + "」这一条线（别的软件不认自动切换时用）"); });
+    if (lib.ideas.length) box.append(el("p", "note warn", "还有 " + lib.ideas.length + " 个点子没写，不会进卡里。"));
+    const ol = el("label", null, "导出范围"), os = el("select");
+    add2(os, "", "整张卡（" + wn + " 个开场白）");
+    if (wn > 1) lib.card.greetings.forEach((g, k) => { if (str(g.text)) add2(os, String(k), "只要「" + g.label + "」"); });
     ol.append(os); box.append(ol);
     const only = () => os.value === "" ? null : +os.value;
     const tail = () => only() == null ? "" : "_" + safe(lib.card.greetings[only()].label);
@@ -1170,12 +1185,12 @@ ${ideaSpec(o, n, have)}
     const jsonOut = async () => [safe(lib.card.name) + tail() + "_角色卡.json", JSON.stringify(build(lib, only()).v2, null, 2)];
     const wbOut = async () => [safe(lib.book) + tail() + "_世界书.json", build(lib, only()).wb];
     const r1 = el("div", "row fill"), r2 = el("div", "row fill"), r3 = el("div", "row fill");
-    r1.append(mk("PNG 卡存到手机", "primary", "save", pngOut), mk("发送 PNG 卡", null, "share", pngOut));
-    r2.append(mk("JSON 卡存到手机", null, "save", jsonOut), mk("发送 JSON 卡", null, "share", jsonOut));
-    r3.append(mk("单独的世界书存到手机", null, "save", wbOut), mk("发送世界书", null, "share", wbOut));
+    r1.append(mk("存 PNG 卡", "primary", "save", pngOut), mk("发送 PNG 卡", null, "share", pngOut));
+    r2.append(mk("存 JSON 卡", null, "save", jsonOut), mk("发送 JSON 卡", null, "share", jsonOut));
+    r3.append(mk("存世界书", null, "save", wbOut), mk("发送世界书", null, "share", wbOut));
     box.append(r1, r2, r3, msg);
-    box.append(el("p", "hint", "PNG 卡里已经带着开场白和世界书，酒馆里直接导入这一张图就行；导入时会问要不要导入内嵌的世界书，选是。JSON 卡内容一样，只是没有图。在这里改过之后要重新导出、重新导入才生效。"));
-    if (busy === id) { lock(true); say(note || "这张卡正在用接口写东西，写完会自动刷新。"); }
+    box.append(el("p", "hint", "导入酒馆时一并导入世界书；改动后重新导出。"));
+    if (busy === id) { lock(true); say(note || "接口正在写，写完自动刷新。"); }
     if (keep) { for (const d of box.querySelectorAll("details[data-k]")) if (wasOpen.has(d.dataset.k)) d.open = true; window.scrollTo(0, y); }
     else if (note) stepSec.scrollIntoView({ block: "start" });
     else box.scrollIntoView({ block: "start" });
@@ -1183,21 +1198,57 @@ ${ideaSpec(o, n, have)}
   function add2(sel, v, t) { const o = el("option", null, t); o.value = v; sel.append(o); }
 
   /* ───────── 文风库 ───────── */
-  async function drawStyles() {
+  let styleEdit = null;          // 正在编辑的那份文风：{ s, orig, apply }。列表重画、切到查看、收起时先把框里的字存下来
+  async function flushStyle() {
+    const e = styleEdit; styleEdit = null; if (!e) return null;
+    try {
+      const cur = (await styleList()).find(x => x.id === e.s.id);
+      if (!cur || cur.text !== e.orig) return null;          // 这份已经被删掉，或者被新提炼的内容换过了，就不拿旧框里的字去盖
+      e.apply(); await stylePut(e.s); return e.s.id;
+    } catch (err) { return null; }
+  }
+  async function drawStyles(editId) {
+    const kept = await flushStyle(); if (editId === undefined && kept) editId = kept;          // 后台重画时编辑框接着开着
     const list = await styleList();
     const box = $("csStyleList"); box.textContent = "";
     $("csStyleCount").textContent = list.length ? list.length + " 个" : "";
-    if (!list.length) { box.append(el("p", "hint", "还没有存文风。")); return; }
+    if (!list.length) { box.append(el("p", "hint", "还没有文风。")); return; }
     for (const s of list) {
-      const d = el("details"), m = el("summary", null, s.name + (s.book && s.name.indexOf(s.book) < 0 ? "（来自《" + s.book + "》）" : ""));
-      const name = el("input"); name.type = "text"; name.value = s.name; name.setAttribute("aria-label", "文风的名字");
-      name.onchange = async () => { s.name = name.value.trim() || s.name; await stylePut(s); drawStyles(); drawStyleSelect(); };
-      const ta = el("textarea"); ta.rows = 10; ta.value = s.text; ta.setAttribute("aria-label", "文风内容");
-      ta.onchange = async () => { s.text = ta.value; await stylePut(s); };
-      const row = el("div", "row"), cp = el("button", "small primary", "复制（带标签）"), del = el("button", "small", "删除");
-      cp.onclick = async () => { cp.textContent = (await copyText(styleBlock({ name: s.name, text: ta.value }))) ? "已复制" : "复制失败"; setTimeout(() => { cp.textContent = "复制（带标签）"; }, 1500); };
-      del.onclick = async () => { if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "确认删除"; return; } del.disabled = true; await kvDel(K_STYLE + s.id); drawStyles(); drawStyleSelect(); };
-      row.append(cp, del); d.append(m, name, ta, row); box.append(d);
+      const nm = sName(s.name) || "未命名";
+      if (nm !== s.name) { s.name = nm; stylePut(s).catch(() => { }); }          // 老版本把书名拼在名字后面，顺手改回只留名字
+      const d = el("div", "item"), row = el("div", "acts"), pane = el("div");
+      const cp = el("button", "small primary", "复制"), vw = el("button", "small", "查看"), ed = el("button", "small", "编辑"), del = el("button", "small", "删除");
+      pane.hidden = true; pane.style.cssText = "display:none;flex-direction:column;gap:8px";
+      let mode = "";
+      const showPane = async m => {
+        if (mode === "edit") { await flushStyle(); drawStyleSelect(); t.textContent = sName(s.name) || "未命名"; src.textContent = s.book ? "来源：《" + srcName(s.book) + "》" : "来源：自己写的"; }
+        mode = mode === m ? "" : m; pane.textContent = ""; pane.hidden = !mode; pane.style.display = mode ? "flex" : "none";
+        vw.textContent = mode === "view" ? "收起" : "查看"; vw.setAttribute("aria-expanded", String(mode === "view"));
+        ed.textContent = mode === "edit" ? "收起" : "编辑"; ed.setAttribute("aria-expanded", String(mode === "edit"));
+        if (mode === "view") pane.append(el("pre", "sview", s.text || "（空的）"));
+        if (mode === "edit") {
+          const ln = el("label", null, "名字"), name = el("input"), lb = el("label", null, "来源（书名）"), book = el("input"), ta = el("textarea"), sv = el("button", "small primary", "保存");
+          name.type = "text"; name.value = nm; name.maxLength = 30; ln.append(name);
+          book.type = "text"; book.value = srcName(s.book); book.maxLength = 60; lb.append(book);
+          ta.rows = 12; ta.value = s.text || ""; ta.setAttribute("aria-label", "文风内容");
+          const apply = () => { s.name = sName(name.value) || nm; s.book = srcName(book.value); s.text = ta.value; };
+          const orig = s.text;
+          styleEdit = { s, orig, apply };
+          sv.onclick = async () => {
+            sv.disabled = true; styleEdit = null; apply();
+            try { await stylePut(s); } catch (e) { sv.disabled = false; styleEdit = { s, orig, apply }; $("csStyleMsg").textContent = "没存上：" + errText(e); return; }
+            await drawStyles(null); drawStyleSelect();
+          };
+          pane.append(ln, lb, ta, sv);
+        }
+      };
+      vw.onclick = () => showPane("view"); ed.onclick = () => showPane("edit");
+      cp.onclick = async () => { if (styleEdit && styleEdit.s === s) styleEdit.apply(); cp.textContent = (await copyText(styleBlock(s))) ? "已复制" : "复制失败"; setTimeout(() => { cp.textContent = "复制"; }, 1500); };
+      del.onclick = async () => { if (!await askSure("删除文风「" + nm + "」？")) return; del.disabled = true; if (styleEdit && styleEdit.s === s) styleEdit = null; await kvDel(K_STYLE + s.id); drawStyles(); drawStyleSelect(); };
+      row.append(cp, vw, ed, del);
+      const t = el("div", "t", nm), src = el("div", "src", s.book ? "来源：《" + srcName(s.book) + "》" : "来源：自己写的");
+      d.append(t, src, row, pane); box.append(d);
+      if (editId && s.id === editId) showPane("edit");
     }
   }
   const curBook = () => BOOKS.find(b => b.id === $("cardBook").value) || null;
@@ -1214,7 +1265,8 @@ ${ideaSpec(o, n, have)}
     $("csAiHow").onchange = () => { form.aiHow = $("csAiHow").value; saveForm(); info(); };
     $("csFocus").oninput = () => { form.focus = $("csFocus").value; saveForm(); };
     $("csLen").onchange = () => { form.len = $("csLen").value; saveForm(); };
-    $("csStyleSize").onchange = () => { form.styleSize = $("csStyleSize").value; saveForm(); };
+    $("csStyleSize").onchange = () => { form.styleSize = $("csStyleSize").value; $("csStyleSize2").value = form.styleSize; saveForm(); };
+    $("csStyleSize2").onchange = () => { form.styleSize = $("csStyleSize2").value; $("csStyleSize").value = form.styleSize; saveForm(); };
     $("csBlank").onchange = () => { form.blank = $("csBlank").checked; saveForm(); drawForm(); };
     $("csIndex").onchange = () => { form.index = $("csIndex").checked; saveForm(); };
     $("cardChar").addEventListener("input", drawForm);
@@ -1228,7 +1280,7 @@ ${ideaSpec(o, n, have)}
       let text = "";
       if (full) { try { text = await bookText(curBook().id); } catch (e) { } if (!text) { manualMsg("这本书读不出来。"); return; } }
       const p = manualPrompt(o, bookName(), text);
-      manualMsg((await copyText(p)) ? "已复制（" + p.length.toLocaleString() + " 字）。去发给 AI" + (full ? "" : "，记得把这本书的 TXT 一起发过去") + "，再把回复粘回来。这一步先出设定和开场点子，开场白正文下一步再写。" : "复制失败，可能是系统不让。");
+      manualMsg((await copyText(p)) ? "已复制，" + (full ? "" : "连同这本书的 TXT ") + "发给 AI。" : "复制失败。");
     };
     $("csCopy").onclick = () => doCopy(false);
     $("csCopyFull").onclick = () => doCopy(true);
@@ -1238,45 +1290,51 @@ ${ideaSpec(o, n, have)}
       if (!raw.trim()) { manualMsg("先把 AI 的回复粘进来。"); return; }
       try {
         const { lib, styleText, added } = parseManual(raw, o, bookName(), curBook());
-        if (!styleText && o.style && o.style !== "auto") { const s = (await styleList()).find(x => x.id === o.style); if (s) lib.style = { name: s.name, text: s.text }; }
+        if (!styleText && o.style && o.style !== "auto") { const s = (await styleList()).find(x => x.id === o.style); if (s) lib.style = { name: sName(s.name) || "未命名", text: s.text }; }
         await cardPut(lib);
         if (S.coverFile) { try { await kvPut(K_IMG + lib.id, new Blob([await coverPng(S.coverFile)], { type: "image/png" })); } catch (e) { } }
         if (styleText) await styleUpsert(lib.style.name, lib.book, styleText);
         $("csPaste").value = "";
         const n = lib.ideas.length;
         const nx = nextStep(lib), copied = nx ? await copyText(nx.text) : false;
-        manualMsg("第一步好了：" + lib.card.name + " 已存进卡库，世界书 " + lib.entries.length + " 条" + (added ? "，开场白 " + added + " 个" : "") + (n ? "，开场点子 " + n + " 个" : "") + "。" + (nx || n ? "还没完，接着看下面打开的卡。" : ""));
+        manualMsg("「" + lib.card.name + "」已存进卡库。");
         await drawLib(); await drawStyles(); await drawStyleSelect();
-        openCard(lib.id, false, nx ? "下一步" + (copied ? "的提示词已经复制好了。" : "：在那一步里点「复制这步提示词」。") + nx.say + "点子现在还只是点子，写成正文之后才会出现在导出的卡里。" : n ? "现在是第 3 步：在点子里勾上想要的，再点「复制这步提示词」，发给 AI 把它们写成正文。写成正文之后才会出现在导出的卡里。" : "");
+        if (typeof show === "function") show("lib");          // 后面几步在卡库里这张卡上接着做
+        openCard(lib.id, false, "第 1 步好了。" + (nx ? (copied ? nx.say : "接着点“复制这步提示词”。") : n ? "接着做第 3 步：勾点子，让 AI 写成正文。" : ""));
       } catch (e) { manualMsg(errText(e)); }
     };
 
     const styleMsg = t => { $("csStyleMsg").textContent = t; };
-    $("csStyleNew").onclick = async () => { await stylePut({ id: newId("s"), created: Date.now(), name: "新文风", book: "", text: "" }); await drawStyles(); drawStyleSelect(); const d = $("csStyleList").querySelector("details"); if (d) d.open = true; };
+    const fold = (box, on) => { box.hidden = !on; box.style.display = on ? "flex" : "none"; };
+    const styleBook = () => BOOKS.find(b => b.id === $("csStyleBook").value) || null;
+    $("csStyleAdd").onclick = () => { const on = $("csStyleNewBox").hidden; fold($("csStyleNewBox"), on); if (!on) fold($("csStyleManualBox"), false); $("csStyleAdd").setAttribute("aria-expanded", String(on)); styleMsg(""); };
+    const closeNew = () => { fold($("csStyleNewBox"), false); fold($("csStyleManualBox"), false); $("csStyleAdd").setAttribute("aria-expanded", "false"); };
+    $("csStyleNew").onclick = async () => { const id = newId("s"); await stylePut({ id, created: Date.now(), name: "新文风", book: "", text: "" }); closeNew(); styleMsg(""); await drawStyles(id); drawStyleSelect(); };
     $("csStyleManual").onclick = async () => {
-      if (!curBook()) { styleMsg("先在最上面选一本书。"); return; }
-      const ok = await copyText(manualStylePrompt(bookName(), false, form.styleSize));
-      $("csStyleManualBox").hidden = false; $("csStyleManualBox").style.display = "flex";
-      styleMsg(ok ? "" : "复制失败，可能是系统不让。");
+      const b = styleBook(); if (!b) { styleMsg("先选一本书。"); return; }
+      const ok = await copyText(manualStylePrompt(srcName(b.name), false, form.styleSize));
+      fold($("csStyleManualBox"), true);
+      styleMsg(ok ? "已复制，连同这本书的 TXT 发给 AI，回复粘到上面。" : "复制失败。");
     };
     $("csStyleSave").onclick = async () => {
       const raw = $("csStylePaste").value.trim(); if (!raw) { styleMsg("先把 AI 的回复粘进来。"); return; }
+      const b = styleBook(), bn = b ? srcName(b.name) : "";
       const ps = pickStyle(raw); const text = ps.text || raw;
-      await styleUpsert(styleName(ps.name, bookName()), bookName(), text);
-      $("csStylePaste").value = ""; $("csStyleManualBox").hidden = true; $("csStyleManualBox").style.display = "none";
+      await styleUpsert(styleName(ps.name, bn), bn, text);
+      $("csStylePaste").value = ""; closeNew();
       styleMsg("已存进文风库。"); await drawStyles(); drawStyleSelect();
     };
     $("csStyleApi").onclick = async () => {
-      const b = curBook(); if (!b) { styleMsg("先在最上面选一本书。"); return; }
+      const b = styleBook(); if (!b) { styleMsg("先选一本书。"); return; }
       const p = prof(); if (!p || !p.api_base || !p.api_key || !p.model) { styleMsg(ERR.nokey || "先到“密钥”里填好模型接口。"); return; }
-      const btn = $("csStyleApi"); btn.disabled = true; styleMsg("正在读这本书的几段原文，提炼文风…");
+      const btn = $("csStyleApi"), bn = srcName(b.name); btn.disabled = true; styleMsg("正在提炼…");
       try {
-        const text = String(await bookText(b.id) || ""); if (text.length < 2000) throw new Error("这本书太短了，提炼不出文风。");
+        const text = String(await bookText(b.id) || ""); if (text.length < 2000) throw new Error("这本书太短了。");
         const ex = [0.05, 0.25, 0.5, 0.7, 0.9].map(f => { const a = Math.floor(text.length * f); const nl = text.indexOf("\n", a); return text.slice(nl > 0 ? nl : a, (nl > 0 ? nl : a) + 2200); });
-        const ps = pickStyle(await apiText(stylePrompt(bookName(), ex, form.styleSize), undefined, 0.7));
+        const ps = pickStyle(await apiText(stylePrompt(bn, ex, form.styleSize), undefined, 0.7));
         if (ps.text.length < 200) throw new Error("模型没给出像样的内容，再试一次。");
-        await styleUpsert(styleName(ps.name, bookName()), bookName(), ps.text);
-        styleMsg("已存进文风库。"); await drawStyles(); drawStyleSelect();
+        await styleUpsert(styleName(ps.name, bn), bn, ps.text);
+        closeNew(); styleMsg("已存进文风库。"); await drawStyles(); drawStyleSelect();
       } catch (e) { styleMsg("没提炼成：" + errText(e)); }
       btn.disabled = false;
     };
@@ -1285,6 +1343,6 @@ ${ideaSpec(o, n, have)}
     drawLines(); drawForm(); drawStyleSelect(); drawLib(); drawStyles();
   }
 
-  window.CS = { readForm, checkForm, calls, finishApi, openCard, build, parseManual, parseLoose, takeLines, manualPrompt, manualWritePrompt, manualIdeasPrompt, basePrompt, ideasPrompt, linePrompt, stylePrompt, drawLib, drawStyles, refresh: () => { drawForm(); } };
+  window.CS = { readForm, checkForm, calls, finishApi, openCard, closeCard, build, parseManual, parseLoose, takeLines, manualPrompt, manualWritePrompt, manualIdeasPrompt, basePrompt, ideasPrompt, linePrompt, stylePrompt, drawLib, drawStyles, refresh: () => { drawForm(); } };
   try { init(); } catch (e) { console.error(e); }
 })();

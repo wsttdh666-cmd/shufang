@@ -38,6 +38,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row.fill>*{flex:1 1 130px}
 .hint{font-size:13px;color:var(--mute);margin:0}
+.src{font-size:13px;color:var(--blue);overflow-wrap:anywhere}
+.acts{display:flex;gap:6px}
+.acts>button{flex:1 1 0;min-width:0;padding:5px 2px;white-space:nowrap}
+.sview{margin:0;max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.6;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#sfAsk{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+#sfAsk[hidden]{display:none}
+#sfAsk>div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;max-width:340px;width:100%}
+#sfAskMsg{font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+#sfAsk .acts>button{min-height:44px}
 .note{font-size:14px;margin:0;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
 .note.warn{color:var(--warn);border-color:var(--warn)} .note.ok{color:var(--ok);border-color:var(--ok)}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
@@ -187,21 +196,21 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
       <button role="radio" data-filter="web" aria-checked="false">在线站点</button>
     </div>
     <div class="row fill"><button class="primary" id="doSearch">搜索</button></div>
-    <p class="hint" id="searchMsg">在百度、夸克等网盘的公开分享里找别人存下来的书。只留下标题里带关键词、看起来是小说的结果。</p>
+    <p class="hint" id="searchMsg">搜网盘里公开分享的小说。</p>
     <details id="webUrlBox"><summary>或者，粘贴小说网址直接下载</summary>
-      <p class="hint" style="margin-top:8px">在夸克/浏览器里搜到书后，复制那本书的网址粘到这里，直接抓目录下载（最稳）。</p>
+      <p class="hint" style="margin-top:8px">粘这本书的网址，直接抓目录下载。</p>
       <div class="row fill"><input type="text" id="webUrl" placeholder="https://……书的网址" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button class="primary" id="webOpenUrl">打开</button></div>
     </details>
   </section>
   <section id="panBox" hidden><h2>网盘分享<small id="panCount"></small></h2>
-    <p class="hint">点开链接，在网盘 App 里转存并下载 txt，再回到“书架”导入。链接是别人分享的，失效很常见。</p>
+    <p class="hint">点开链接转存、下载 txt，再到“书架”导入。链接可能已失效。</p>
     <div class="list" id="panList"></div>
     <div class="row fill"><button id="panMore" hidden></button></div></section>
 
   <!-- 在线搜索结果 -->
   <section id="webBox" hidden>
     <h2>搜索结果<small id="webCount"></small></h2>
-    <p class="hint">通过搜索引擎找书，点书名就去那个站抓目录、下载。某本打不开就换结果里别的站。</p>
+    <p class="hint">点书名去抓目录下载，打不开就换一个站。</p>
     <div class="list" id="webList"></div>
   </section>
 
@@ -293,7 +302,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
 <div class="view" id="v-shelf" hidden>
   <section>
     <label for="importFile">导入 txt（可以一次选多个）<input type="file" id="importFile" accept=".txt,text/plain" multiple></label>
-    <p class="hint" id="shelfMsg">书存在这个 App 里。卸载 App 会一起删掉，重要的书记得“存到手机”。</p>
+    <p class="hint" id="shelfMsg">书存在 App 里，卸载会一起删掉。</p>
   </section>
   <section>
     <div class="row fill"><input type="search" id="shelfSearch" placeholder="搜书架（书名 / 作者）" autocomplete="off"><button class="small" id="shelfFavOnly" aria-pressed="false">只看收藏</button></div>
@@ -315,27 +324,26 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <label for="cardBook">书架上的书<select id="cardBook"></select></label>
     <div class="grid">
       <label for="cardName">书名<input type="text" id="cardName" autocomplete="off"></label>
-      <label for="cardChar">做成角色卡的角色（留空则选出场最多的）<input type="text" id="cardChar" autocomplete="off"></label>
+      <label for="cardChar">AI 演谁（可留空）<input type="text" id="cardChar" autocomplete="off"></label>
     </div>
     <div class="seg" id="csMode" role="radiogroup" aria-label="做法"><button role="radio" data-v="api" aria-checked="true">接口自动做</button><button role="radio" data-v="manual" aria-checked="false">手动：复制给 AI</button></div>
     <label for="csType">卡的类型<select id="csType"><option value="single">单人卡：AI 演一个角色</option><option value="world">世界卡：AI 当旁白，演书里所有人</option></select></label>
     <label for="csRole">你演谁<select id="csRole"><option value="oc">我的原创人物，进入这个世界</option><option value="replace">顶替书里的一个人（主角或别人）</option></select></label>
     <label for="csWho" id="csWhoBox" hidden>顶替谁（写书里的名字）<input type="text" id="csWho" autocomplete="off"></label>
-    <h2>开场白<small>每个开场白是一条世界线</small></h2>
-    <p class="hint">AI 会贴着这本书帮你想一批开场（原著里的关键时刻、IF 线、平行世界、日常和重头戏都有）。在酒馆里左右滑动切换开场白时，世界书里属于那条线的条目自动跟着换。</p>
+    <h2>开场白</h2>
     <div class="grid">
       <label for="csAiN">让 AI 想几个<input type="number" id="csAiN" min="0" max="20" value="10" inputmode="numeric"></label>
       <label for="csLen">每个开场白多长<select id="csLen"><option value="short">短：400–600 字</option><option value="std">标准：800–1200 字</option><option value="long">长：1500–2500 字</option></select></label>
     </div>
     <label for="csAiHow">AI 想出来之后<select id="csAiHow"><option value="write">直接全写出来，让它发挥</option><option value="pick">先给我看点子，我挑了再写</option></select></label>
-    <label for="csFocus">想要的方向（可不填）<input type="text" id="csFocus" autocomplete="off" placeholder="比如：感情向多一点；来两个搞笑的；别太虐"></label>
+    <label for="csFocus">方向（可不填）<input type="text" id="csFocus" autocomplete="off" placeholder="感情向多一点；别太虐"></label>
     <div class="list" id="csLines"></div>
-    <div class="row fill"><button class="small" id="csLineAdd">＋ 我自己指定一个开场</button></div>
-    <label class="ckline"><input type="checkbox" id="csBlank" checked><span>再加一个空白开场白，留给我自己写</span></label>
-    <label class="ckline"><input type="checkbox" id="csIndex" checked><span>第一页放一张开场目录（列出所有开场的标题和一句话）</span></label>
+    <div class="row fill"><button class="small" id="csLineAdd">＋ 自己指定一个开场</button></div>
+    <label class="ckline"><input type="checkbox" id="csBlank" checked><span>加一个空白开场，自己写</span></label>
+    <label class="ckline"><input type="checkbox" id="csIndex" checked><span>第一页放开场目录</span></label>
     <label for="csStyle">文风<select id="csStyle"></select></label>
-    <label for="csStyleSize">文风写多长（提炼时用）<select id="csStyleSize"><option value="short">短：约 1000–1500 token</option><option value="mid">中：约 3000 token</option><option value="long">长：约 6000 token</option></select></label>
-    <label for="cardCover">封面图（可选，之后在卡库里也能换）<input type="file" id="cardCover" accept="image/*"></label>
+    <label for="csStyleSize">文风篇幅<select id="csStyleSize"><option value="short">短：约 1000–1500 token</option><option value="mid">中：约 3000 token</option><option value="long">长：约 6000 token</option></select></label>
+    <label for="cardCover">封面图（可不选）<input type="file" id="cardCover" accept="image/*"></label>
     <p class="note warn" id="csWarn" hidden></p>
     <div id="csApiBox" style="display:flex;flex-direction:column;gap:10px">
     <label for="cardProf">用哪个模型接口<select id="cardProf"></select></label>
@@ -351,14 +359,14 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     </div>
     <div id="csManualBox" hidden style="display:flex;flex-direction:column;gap:10px">
       <div class="steps">
-        <div class="step now"><div class="no" aria-hidden="true">1</div><div class="bd"><div class="t">第 1 步　定大纲（现在做这步）</div><div class="s">点下面“复制提示词”，连同这本书的 TXT 一起发给 Claude、GPT 或 DeepSeek（书架上点这本书的“存到手机”或“发送”能拿到 TXT）。把它的回复整段粘到下面，得到角色卡的基础设定、世界书、User 人设和经历、一批开场点子。</div></div></div>
-        <div class="step todo"><div class="no" aria-hidden="true">2</div><div class="bd"><div class="t">第 2 步　提炼文风</div><div class="s">文风选了“顺便提炼”才有。在同一个对话里让 AI 写一份文风预设。</div></div></div>
-        <div class="step todo"><div class="no" aria-hidden="true">3</div><div class="bd"><div class="t">第 3 步　写开场白</div><div class="s">勾上想要的点子，分批让 AI 写成正文。点子写成正文之前，卡里只有空白开场。</div></div></div>
-        <div class="step todo"><div class="no" aria-hidden="true">4</div><div class="bd"><div class="t">第 4 步　导出</div><div class="s">后三步在下面打开的卡里做：每一步有自己的“复制提示词”，做到哪一步一眼能看到，也可以回头重做。</div></div></div>
+        <div class="step now"><div class="no" aria-hidden="true">1</div><div class="bd"><div class="t">定大纲</div><div class="s">复制提示词，连同这本书的 TXT 发给 AI，回复粘到下面。</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">2</div><div class="bd"><div class="t">提炼文风</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">3</div><div class="bd"><div class="t">写开场白</div></div></div>
+        <div class="step todo"><div class="no" aria-hidden="true">4</div><div class="bd"><div class="t">导出</div><div class="s">2–4 步存进卡库后接着做。</div></div></div>
       </div>
-      <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>复制提示词＋全文</button></div>
-      <label for="csPaste">把 AI 的回复粘到这里<textarea id="csPaste" rows="6" placeholder="整段粘进来就行，前后多几句话也没关系"></textarea></label>
-      <div class="row fill"><button class="primary" id="csParse">粘好了，存进卡库</button></div>
+      <div class="row fill"><button class="primary" id="csCopy">复制提示词</button><button id="csCopyFull" hidden>提示词＋全文</button></div>
+      <label for="csPaste">AI 的回复<textarea id="csPaste" rows="6" placeholder="整段粘贴"></textarea></label>
+      <div class="row fill"><button class="primary" id="csParse">存进卡库</button></div>
       <p class="hint" id="csManualMsg"></p>
     </div>
   </section>
@@ -376,6 +384,10 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
     <p class="hint"><i class="lamp b"></i>蓝灯：每轮都发给模型　<i class="lamp g"></i>绿灯：聊到触发词才发</p>
     <div class="list" id="cardList"></div>
   </section>
+</div>
+
+<!-- ============ 卡库 ============ -->
+<div class="view" id="v-lib" hidden>
   <section id="csLib">
     <h2>卡库<small id="csLibCount"></small></h2>
     <p class="hint" id="csLibMsg"></p>
@@ -383,22 +395,21 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   </section>
   <section id="csCard" hidden></section>
   <section id="csStyles">
-    <h2>文风库<small id="csStyleCount"></small></h2>
-    <p class="hint">存下各本书的文风，复制出来就是 &lt;writing_style&gt; 标签包着的一段，可以贴进酒馆预设，也可以在做卡时带进卡里。提炼多长，看上面“文风写多长”选的是哪一档。</p>
-    <div class="row fill"><button class="small" id="csStyleApi">从选中的书提炼（接口）</button><button class="small" id="csStyleManual">从书提炼（手动）</button><button class="small" id="csStyleNew">空白新建</button></div>
-    <div id="csStyleManualBox" hidden style="display:flex;flex-direction:column;gap:8px">
-      <p class="hint">提示词已复制。发给 AI 并附上这本书的 TXT，它会回一整段 &lt;writing_style&gt;，原样粘回来：</p>
-      <textarea id="csStylePaste" rows="5" placeholder="把 AI 的回复粘到这里"></textarea>
-      <div class="row fill"><button class="primary small" id="csStyleSave">存进文风库</button></div>
+    <div class="row"><h2 style="flex:1;margin:0">文风库<small id="csStyleCount"></small></h2><button class="small" id="csStyleAdd" aria-expanded="false">＋ 新建</button></div>
+    <div id="csStyleNewBox" hidden style="display:none;flex-direction:column;gap:8px">
+      <div class="grid">
+        <label for="csStyleBook">从哪本书提炼<select id="csStyleBook"></select></label>
+        <label for="csStyleSize2">篇幅<select id="csStyleSize2"><option value="short">短：约 1000–1500 token</option><option value="mid">中：约 3000 token</option><option value="long">长：约 6000 token</option></select></label>
+      </div>
+      <div class="acts"><button class="small" id="csStyleApi">接口提炼</button><button class="small" id="csStyleManual">复制提示词</button><button class="small" id="csStyleNew">空白</button></div>
+      <div id="csStyleManualBox" hidden style="display:none;flex-direction:column;gap:8px">
+        <textarea id="csStylePaste" rows="5" placeholder="AI 的回复整段粘贴" aria-label="AI 的回复"></textarea>
+        <div class="row fill"><button class="primary small" id="csStyleSave">存进文风库</button></div>
+      </div>
     </div>
     <p class="hint" id="csStyleMsg"></p>
     <div class="list" id="csStyleList"></div>
   </section>
-  <details><summary>蓝灯、绿灯、注入位置是什么意思</summary>
-    <p class="hint"><i class="lamp b"></i>蓝灯：这条设定每一轮都发给 AI，适合世界的大规则。占字数，所以只留最要紧的几条。</p>
-    <p class="hint"><i class="lamp g"></i>绿灯：聊天里出现了触发词（比如某个人名、地名）才发给 AI，省字数，人物、地点、物件都用这个。</p>
-    <p class="hint">注入位置：这条设定塞在发给 AI 的那一大段话的哪里。越靠后离聊天越近，AI 越当回事。书房替你定好了：世界总纲放在角色设定前面，人物地点放在角色设定后面，开场白专属的条目优先级更高，文风放在最靠近聊天的位置。一般不用改，导进酒馆后想调可以在世界书里调。</p>
-  </details>
 </div>
 
 <!-- ============ 密钥 ============ -->
@@ -411,8 +422,8 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   </section>
   <section id="profForm" hidden>
     <h2 id="profFormTitle">新增接口</h2>
-    <label for="p_name">名字（自己起，方便认）<input type="text" id="p_name" autocomplete="off"></label>
-    <label for="p_base">接口地址（一般以 /v1 结尾，和酒馆里填的一样）<input type="text" id="p_base" placeholder="https://……/v1" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label for="p_name">名字<input type="text" id="p_name" autocomplete="off"></label>
+    <label for="p_base">接口地址（一般以 /v1 结尾）<input type="text" id="p_base" placeholder="https://……/v1" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <div class="grid">
       <label for="p_key">密钥<input type="password" id="p_key" autocomplete="off"></label>
       <label for="p_model">模型名<input type="text" id="p_model" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -428,8 +439,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   </section>
   <section>
     <h2>在线搜书引擎</h2>
-    <p class="hint">在线搜书先用这个引擎"找书"，再去你选中的站点抓目录。哪个好使选哪个。</p>
-    <label for="engSel" class="inline">搜索引擎<select id="engSel">
+        <label for="engSel" class="inline">搜索引擎<select id="engSel">
       <option value="quark">夸克</option>
       <option value="bing">Bing</option>
       <option value="so360">360</option>
@@ -438,7 +448,7 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   </section>
   <section>
     <h2>在线搜书源站</h2>
-    <p class="hint">搜在线站点时会逐个搜这些网站。站点地址经常变，打不开就换一个新地址。</p>
+    <p class="hint">站点地址常变，打不开就换新的。</p>
     <div class="list" id="srcList"></div>
     <div class="row fill"><button id="srcAdd">新增源站</button><button class="small" id="srcReset">恢复默认</button></div>
   </section>
@@ -481,11 +491,13 @@ label.inline select{width:auto;padding:6px 8px;font-size:14px}
   </div>
 </div>
 
+<div id="sfAsk" hidden role="alertdialog" aria-modal="true" aria-labelledby="sfAskMsg"><div><div id="sfAskMsg"></div><div class="acts"><button id="sfAskNo">取消</button><button class="primary" id="sfAskYes">删除</button></div></div></div>
 <nav><div role="tablist">
   <button role="tab" data-v="search" aria-selected="true">搜书</button>
   <button role="tab" data-v="export">导书</button>
   <button role="tab" data-v="shelf">书架</button>
   <button role="tab" data-v="card">制卡</button>
+  <button role="tab" data-v="lib">卡库</button>
   <button role="tab" data-v="keys">密钥</button>
 </div></nav>
 
@@ -495,7 +507,7 @@ const VER = 0;
 const RELEASE = "https://github.com/wsttdh666-cmd/shufang/releases/latest/download/";
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 const $ = id => document.getElementById(id);
-const TITLES = {search:"搜书", export:"导书", shelf:"书架", card:"制作角色卡", keys:"密钥管理"};
+const TITLES = {search:"搜书", export:"导书", shelf:"书架", card:"制作角色卡", lib:"卡库", keys:"密钥管理"};
 const TYPES = ["角色","地点","势力","物品","设定","事件"];
 const GENERIC = new Set("师父 师傅 师尊 师兄 师姐 师弟 师妹 少爷 公子 小姐 姑娘 老大 大哥 大姐 哥哥 姐姐 弟弟 妹妹 父亲 母亲 爹 娘 爸爸 妈妈 老师 先生 夫人 殿下 陛下 大人 主人 少主 老板 队长 前辈 道友 小子 丫头 老头 男主 女主 主角".split(" "));
 const BATCH = 12;
@@ -872,7 +884,7 @@ function renderCatList(){
     up.disabled=i===0; dn.disabled=i===CATS.length-1;
     up.onclick=()=>{ CATS.splice(i-1,0,CATS.splice(i,1)[0]); lsSet("sf:cats",CATS); renderCats(); renderCatList(); };
     dn.onclick=()=>{ CATS.splice(i+1,0,CATS.splice(i,1)[0]); lsSet("sf:cats",CATS); renderCats(); renderCatList(); };
-    del.onclick=()=>{ if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="确认删除（书会回到未分类）"; return; }
+    del.onclick=async()=>{ if (!await askSure("删除分类「"+c.name+"」？里面的书回到未分类。")) return;
       CATS.splice(i,1); lsSet("sf:cats",CATS); if (shelfCat===c.id) shelfCat="all"; renderCatList(); renderShelf(); };
     row.append(name,up,dn,del); d.append(row); box.append(d);
   });
@@ -955,7 +967,7 @@ function renderShelf(){
     mk.onclick = () => { show("card"); $("cardBook").value=b.id; $("cardName").value=b.name.replace(/\s*[（(]\s*\d+\s*章\s*[）)]\s*$/,""); cardInfo(); if (window.CS) CS.refresh(); };
     const out = act => async () => { try{ const m = await fileOut(act, safe(b.name)+".txt", await bookText(b.id)); if (m) $("shelfMsg").textContent = m; }catch(e){ $("shelfMsg").textContent = "没成功："+(e.message||e); } };
     sv.onclick = out("save"); sh.onclick = out("share");
-    del.onclick = async () => { if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="再点一次确认删除"; return; } await bookDel(b.id); loadBooks(); };
+    del.onclick = async () => { if (!await askSure("删除《"+b.name+"》？")) return; await bookDel(b.id); loadBooks(); };
     const ed=el("button","small","改名");
     ed.onclick=()=>{
       if (d.querySelector(".editbox")){ d.querySelector(".editbox").remove(); return; }
@@ -1027,17 +1039,34 @@ $("cardBook").onchange = () => { const b=BOOKS.find(x=>x.id===$("cardBook").valu
 function cardInfo(){
   const b=BOOKS.find(x=>x.id===$("cardBook").value); if (!b){ $("cardInfo").textContent=""; return; }
   const n = Math.ceil(b.chars/(+$("cSize").value||20000));
-  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1+((window.CS && CS.calls(CS.readForm())) || 1))+" 次。第一次建议先拿一本短的试。";
+  $("cardInfo").textContent = fmtChars(b.chars)+"，大约要调用模型 "+(n+Math.ceil((+$("cMax").value||60)/BATCH)+1+((window.CS && CS.calls(CS.readForm())) || 1))+" 次。";
 }
 $("cSize").oninput = $("cMax").oninput = cardInfo;
+
+/* ---------- 删除前的确认弹窗：全 App 共用 ---------- */
+function askSure(msg, yes){
+  return new Promise(res => {
+    const box=$("sfAsk"), y=$("sfAskYes"), n=$("sfAskNo"), back=document.activeElement;
+    $("sfAskMsg").textContent = msg; y.textContent = yes || "删除";
+    const done = v => { box.hidden = true; box.onclick = y.onclick = n.onclick = null; document.removeEventListener("keydown", key); if (back && back.focus) try{ back.focus(); }catch(e){} res(v); };
+    const key = e => { if (e.key==="Escape") done(false); };
+    y.onclick = () => done(true); n.onclick = () => done(false);
+    box.onclick = e => { if (e.target===box) done(false); };
+    document.addEventListener("keydown", key);
+    box.hidden = false; n.focus();
+  });
+}
 
 /* ---------- 标签切换 ---------- */
 function show(v){
   for (const b of document.querySelectorAll("nav button")){ const on = b.dataset.v===v; b.setAttribute("aria-selected", on); $("v-"+b.dataset.v).hidden = !on; }
   $("title").textContent = TITLES[v]; window.scrollTo(0,0);
-  if (v==="shelf" || v==="card") loadBooks();
+  if (v==="shelf" || v==="card" || v==="lib") loadBooks();
 }
-for (const b of document.querySelectorAll("nav button")) b.onclick = () => show(b.dataset.v);
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
+  if (b.dataset.v==="lib" && b.getAttribute("aria-selected")==="true" && window.CS) CS.closeCard();      // 已经在卡库里再点一次：从打开的卡回到列表
+  show(b.dataset.v);
+};
 
 /* ---------- 搜书 ---------- */
 async function doSearch(){
@@ -1162,9 +1191,10 @@ async function cardRun(){
     const before = n + Math.ceil(S.ents.length/BATCH);
     const lib = await CS.finishApi(S, hit, want, {ask, log, setMsg, tick: k => progress(before + k), blue: Math.max(0, Math.min(20, +$("cBlue").value||0))});
     S.built = {done:true};
-    progress(total()); setMsg("完成，已存进下面的卡库。"); log("完成：《"+S.name+"》→ "+lib.card.name+"，开场白 "+lib.card.greetings.length+" 个，世界书 "+lib.entries.length+" 条");
-    if (lib.ideas && lib.ideas.length) setMsg("卡做好了，AI 想的 "+lib.ideas.length+" 个开场点子在卡的详情里，挑好再写。");
-    const ae = document.activeElement, typing = ae && $("csCard").contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName);
+    progress(total()); setMsg("完成，已存进卡库。"); log("完成：《"+S.name+"》→ "+lib.card.name+"，开场白 "+lib.card.greetings.length+" 个，世界书 "+lib.entries.length+" 条");
+    if (lib.ideas && lib.ideas.length) setMsg("完成，已存进卡库，还有 "+lib.ideas.length+" 个点子待写。");
+    const ae = document.activeElement, typing = ae && $("v-lib").contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName);
+    if (!$("v-card").hidden) show("lib");
     if ($("csCard").hidden || !typing) CS.openCard(lib.id);      // 你正在另一张卡里打字的话就不打断，新卡在卡库里
   }catch(e){
     const code = e && e.code;
@@ -1198,7 +1228,7 @@ function renderProfs(){
     if (!on){ const u=el("button","small primary","用这个"); u.onclick=()=>{ CFG.active=p.id; persist(); renderProfs(); }; row.append(u); }
     const ed=el("button","small","编辑"), del=el("button","small","删除");
     ed.onclick = () => openForm(p);
-    del.onclick = () => { if (del.dataset.sure!=="1"){ del.dataset.sure="1"; del.textContent="再点一次确认删除"; return; }
+    del.onclick = async () => { if (!await askSure("删除接口「"+(p.name||"未命名")+"」？")) return;
       CFG.profiles = CFG.profiles.filter(x=>x.id!==p.id); persist(); if (EDITING===p.id) closeForm(); renderProfs(); };
     row.append(ed, del); d.append(row); box.append(d);
   }

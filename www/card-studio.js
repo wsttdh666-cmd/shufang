@@ -377,7 +377,7 @@ ${HUMAN}
 设定资料：
 ${material}
 
-只回复 JSON，格式：
+只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：
 {"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内：时代背景、规则或力量体系、主要势力格局","description":"见上面的要求","personality":"${o.type === "single" ? "性格要点，80 字以内，用短句，不堆形容词" : "这个故事的基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内；不写具体哪一幕","mes_example":"两段示例对话，每段以 <START> 开头，下面是 {{user}}: 和 {{char}}: 的对白，让人听得出说话方式；自己写，不抄原文","user_persona":"见上面的要求","tags":["3 到 6 个标签"]}`;
   }
   function ideasPrompt(o, book, base, material, n, have) {
@@ -393,7 +393,7 @@ ${ideaSpec(o, n, have)}
 资料（人物经历按故事先后排列）：
 ${material}
 
-只回复 JSON，格式：{"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]}`;
+只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]}`;
   }
   function linePrompt(o, ln, book, base, material, style, heads) {
     return `你在给小说《${book}》的酒馆角色卡写一个开场白，以及只在这个开场白下生效的世界书条目。用自己的话写，不照抄原文。
@@ -415,7 +415,7 @@ ${HUMAN}
 资料（人物经历按故事先后排列，用来判断这个时间点上发生过什么）：
 ${material}
 
-只回复 JSON，格式：{"greeting":"开场白正文","teaser":"一句钩子","entries":[{"title":"此刻的处境","content":"……"}]}`;
+只回复 JSON，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"greeting":"开场白正文","teaser":"一句钩子","entries":[{"title":"此刻的处境","content":"……"}]}`;
   }
   function stylePrompt(book, excerpts) {
     return `下面是小说《${book}》里抽出来的几段原文。${STYLE_SPEC}
@@ -439,7 +439,7 @@ ${sec.join("\n\n")}
 
 ${HUMAN}
 
-最后只回复一个 JSON 代码块，不要别的话。格式：
+最后只回复一个 JSON 代码块，不要别的话。文字里要用引号时用「」或“”，不要用英文双引号。格式：
 {"char_name":"${o.type === "single" ? "角色名" : "卡名，一般用书名"}","world_overview":"世界观总纲，300 字以内","description":"……","personality":"${o.type === "single" ? "性格要点，80 字以内" : "故事基调，60 字以内"}","scenario":"故事的常驻背景，100 字以内","mes_example":"两段示例对话，每段以 <START> 开头","user_persona":"……","tags":["3 到 6 个标签"],"lore":[{"name":"……","type":"角色","keys":["……"],"content":"……"}]${o.aiN ? ',"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]' : ""}}${fullText ? "\n\n小说全文：\n<<<\n" + fullText + "\n>>>" : ""}`;
   }
   const optsOf = lib => ({ type: lib.opts.type, role: lib.opts.role, who: lib.opts.who, char: lib.opts.char || lib.card.name, len: lib.opts.len || "std", focus: lib.opts.focus || "" });
@@ -467,7 +467,7 @@ ${picks.map((ln, i) => (i + 1) + ". " + ln.label + "：" + lineDesc(ln) + lineEx
 ${styleUse(lib.style)}
 ${HUMAN}
 
-只回复一个 JSON 代码块，不要别的话。格式：
+只回复一个 JSON 代码块，不要别的话。文字里要用引号时用「」或“”，不要用英文双引号。格式：
 {"lines":[{"label":"开场白的名字","teaser":"一句钩子","greeting":"开场白正文","entries":[{"title":"此刻的处境","content":"……"}]}]}`;
   }
   function manualIdeasPrompt(lib, n) {
@@ -479,7 +479,7 @@ ${whoIsUser(o)}
 
 ${ideaSpec(o, n, have)}
 
-只回复一个 JSON 代码块，格式：{"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]}`;
+只回复一个 JSON 代码块，文字里要用引号时用「」或“”，不要用英文双引号。格式：{"ideas":[{"label":"小标题","teaser":"一句钩子","kind":"canon","form":"切入方式","tone":"基调","premise":"一两句话"}]}`;
   }
 
   /* ───────── 把模型给的东西整理成卡库里的一张卡 ───────── */
@@ -632,12 +632,27 @@ ${ideaSpec(o, n, have)}
       }
       return out;
     };
+    // 文字里夹着没转义的双引号（AI 写台词时最常犯）：一个引号后面跟的不是「, 下一项」「:」「}」「]」，就当它是正文里的引号，补上转义
+    const fixQuotes = t => {
+      let out = "", inStr = false;
+      for (let i = 0; i < t.length; i++) {
+        const ch = t[i];
+        if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+        if (ch === "\\") { out += ch + (t[i + 1] || ""); i++; continue; }
+        if (ch === "\n") { out += "\\n"; continue; } if (ch === "\r") continue; if (ch === "\t") { out += "\\t"; continue; }
+        if (ch !== '"') { out += ch; continue; }
+        const rest = t.slice(i + 1), m = rest.match(/^\s*(.)/), nx = m ? m[1] : "";
+        const end = !nx || nx === ":" || nx === "}" || nx === "]" || (nx === "," && /^\s*,\s*(["{\[\d\-tfn}\]]|$)/.test(rest));
+        if (end) { inStr = false; out += ch; } else out += "\\\"";
+      }
+      return out;
+    };
     let best = null;
-    for (const c of cands) for (const t of [c, fixNl(c), fixNl(c).replace(/,\s*([}\]])/g, "$1")]) {
+    for (const c of cands) for (const t of [c, fixNl(c), fixNl(c).replace(/,\s*([}\]])/g, "$1"), fixQuotes(c), fixQuotes(c).replace(/,\s*([}\]])/g, "$1")]) {
       try { const v = JSON.parse(t); if (v && typeof v === "object" && !Array.isArray(v)) { if (v.description || v.lines || v.ideas || v.writing_style) return v; best = best || v; } break; } catch (e) { }
     }
     if (best) return best;
-    throw new Error("没认出来。请让 AI 只用一个 JSON 代码块重新发一次，再整段粘进来。");
+    throw new Error("没认出来：这段回复的格式有破损，自动修也没修好。请让 AI 只用一个 JSON 代码块重新发一次（提醒它：文字里的双引号要写成「」或加反斜杠），再整段粘进来。");
   }
   // 把回复里写好的开场白收进卡里：按名字对上点子（对上的点子划掉），对不上的按它自己的名字另收
   function takeLines(lib, v) {

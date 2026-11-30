@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>工作簿1 - Excel</title>
+<link rel="icon" id="fav" href="data:,">
+<style>
+/* 摸鱼阅读：一个浏览器里就能用的 txt 阅读器。
+   看书时字可以浮在一张“假装在干活”的背景上（表格、文档、代码，或者你自己的屏幕截图），
+   一按老板键整页只剩那张背景，标签页标题和图标也一起变。 */
+:root{--fs:16px;--lh:1.7;--ls:0px;--w:760px;--ink:rgba(30,30,30,.85);--paper:rgba(255,255,255,0);--font:system-ui,"Microsoft YaHei","PingFang SC",sans-serif;--ui:#1f2328;--uibg:#fff;--line:#d0d7de;--acc:#217346}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:14px/1.5 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;color:var(--ui);background:#fff;overflow:hidden}
+button,input,select{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ui);border-radius:6px;padding:6px 10px;min-height:32px}
+button:hover{background:#f3f4f6}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=text],input[type=search],select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:32px;background:#fff;color:var(--ui);width:100%}
+:focus-visible{outline:2px solid #2f81f7;outline-offset:1px}
+
+#stage{position:fixed;inset:0}
+#disguise{position:absolute;inset:0;overflow:hidden;user-select:none}
+#page{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;pointer-events:none}
+#text{pointer-events:auto;position:relative;overflow-y:auto;overflow-x:hidden;width:min(var(--w),100%);height:100%;padding:48px 24px 40vh;background:var(--paper);color:var(--ink);font-family:var(--font);font-size:var(--fs);line-height:var(--lh);letter-spacing:var(--ls);scrollbar-width:none;outline:none}
+#text::-webkit-scrollbar{display:none}
+#text h2{font-size:1.25em;line-height:1.4;margin:0 0 1em;font-weight:600}
+#text p{margin:0 0 .6em;text-indent:2em;white-space:pre-wrap;overflow-wrap:anywhere}
+/* 条带模式：只露几行，像 Reader.exe 那样一条细带 */
+body.strip #page{align-items:center}
+body.strip #text{height:calc(var(--fs) * var(--lh) * var(--rows));padding:0 12px;scroll-behavior:auto}
+body.strip #text h2{font-size:inherit;line-height:inherit;margin:0}
+body.strip #text p{margin:0}
+
+/* 老板键：只剩伪装背景 */
+body.hide #page,body.hide #bar,body.hide .drawer,body.hide #status,body.hide #welcome,body.hide #toast{display:none!important}
+body.hide #disguise{opacity:1!important;filter:none!important}
+
+#bar{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;gap:6px;align-items:center;padding:6px 10px;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);transform:translateY(-100%);transition:transform .15s}
+#bar.on{transform:none}
+#bar .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#57606a;padding:0 6px}
+#status{position:fixed;right:10px;bottom:6px;z-index:4;font-size:12px;color:#8c959f;opacity:0;transition:opacity .2s;pointer-events:none}
+#status.on{opacity:1}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:#24292f;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:.95}
+
+.drawer{position:fixed;top:0;bottom:0;right:0;z-index:6;width:min(380px,100vw);background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.08);display:flex;flex-direction:column}
+.drawer[hidden]{display:none}
+.drawer header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.drawer header h3{margin:0;font-size:15px;flex:1}
+.drawer .body{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.hint{color:#6e7781;font-size:12px;margin:0}
+.item{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.item.cur{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+.item .n{font-weight:600;overflow-wrap:anywhere}
+.item .s{font-size:12px;color:#6e7781}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row.fill>*{flex:1}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;background:#ddf4ff;color:#0969da;margin-right:6px}
+#tocList a{display:block;padding:6px 8px;border-radius:6px;color:var(--ui);text-decoration:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tocList a:hover{background:#f3f4f6}
+#tocList a.cur{background:#dafbe1;font-weight:600}
+.set{display:grid;grid-template-columns:7em minmax(0,1fr) 3.2em;gap:6px 8px;align-items:center}
+.set label{font-size:13px;color:#424a53}
+.set output{font-size:12px;color:#6e7781;text-align:right}
+.set input[type=range]{width:100%}
+.set input[type=color]{width:100%;height:30px;border:1px solid var(--line);border-radius:6px;padding:2px;background:#fff}
+.set .wide{grid-column:2 / 4}
+.ck{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.ck input{margin-top:3px}
+table.keys{border-collapse:collapse;font-size:12px;width:100%}
+table.keys td{border-bottom:1px solid #eaeef2;padding:4px 2px}
+table.keys td:first-child{white-space:nowrap;color:#0969da;width:9em}
+kbd{font:11px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:2px 4px;background:#f6f8fa}
+
+#welcome[hidden],#ask[hidden]{display:none}
+#ask{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+#ask>div{background:#fff;border-radius:12px;padding:16px;max-width:320px;width:100%;display:flex;flex-direction:column;gap:14px}
+#welcome{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(255,255,255,.88)}
+#welcome .card{max-width:420px;width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+#welcome h1{margin:0;font-size:20px}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:26px 12px;text-align:center;color:#57606a;cursor:pointer}
+#drop.over,body.over #drop{border-color:var(--acc);background:#f0faf3}
+
+/* ---------- 伪装：表格 ---------- */
+.xl{position:absolute;inset:0;display:flex;flex-direction:column;background:#fff;font:12px/1.2 "Microsoft YaHei",system-ui,sans-serif;color:#222}
+.xl .tb{background:#217346;color:#fff;height:30px;display:flex;align-items:center;padding:0 12px;gap:18px;font-size:12px}
+.xl .tb b{font-weight:400;flex:1;text-align:center}
+.xl .rb{display:flex;gap:18px;padding:6px 14px;background:#f3f3f3;border-bottom:1px solid #d4d4d4;color:#333}
+.xl .rb span:nth-child(2){border-bottom:2px solid #217346;color:#217346}
+.xl .tools{height:64px;background:#f8f8f8;border-bottom:1px solid #d4d4d4;display:flex;gap:10px;padding:8px 14px}
+.xl .tools i{width:34px;height:40px;border-radius:3px;background:linear-gradient(#e9e9e9,#dcdcdc)}
+.xl .fx{display:flex;align-items:center;gap:8px;height:26px;border-bottom:1px solid #d4d4d4;padding:0 6px}
+.xl .fx span{border:1px solid #c6c6c6;padding:1px 8px;background:#fff}
+.xl .fx em{font-style:normal;color:#777}
+.xl .g{flex:1;overflow:hidden}
+.xl table{border-collapse:collapse;table-layout:fixed}
+.xl td,.xl th{border:1px solid #e1e1e1;height:21px;width:86px;padding:0 4px;white-space:nowrap;overflow:hidden;text-align:right}
+.xl th{background:#f3f3f3;color:#555;font-weight:400;text-align:center}
+.xl th:first-child,.xl td:first-child{width:38px}
+.xl td.l{text-align:left}
+.xl tr:first-child td{font-weight:600;background:#e2efda}
+.xl .sh{height:26px;background:#f3f3f3;border-top:1px solid #d4d4d4;display:flex;align-items:center;gap:2px;padding:0 30px}
+.xl .sh span{padding:3px 14px;color:#555}
+.xl .sh span:first-child{background:#fff;color:#217346;border-bottom:2px solid #217346}
+.xl .st{height:22px;background:#217346;color:#e9f5ee;font-size:11px;display:flex;align-items:center;padding:0 10px}
+/* ---------- 伪装：文档 ---------- */
+.wd{position:absolute;inset:0;display:flex;flex-direction:column;background:#e6e6e6;font:13px/1.8 "Microsoft YaHei","SimSun",serif;color:#222}
+.wd .tb{background:#2b579a;color:#fff;height:30px;display:flex;align-items:center;justify-content:center;font:12px system-ui,"Microsoft YaHei",sans-serif}
+.wd .rb{display:flex;gap:18px;padding:6px 14px;background:#f3f3f3;border-bottom:1px solid #d4d4d4;font:12px system-ui,"Microsoft YaHei",sans-serif}
+.wd .rb span:nth-child(2){border-bottom:2px solid #2b579a;color:#2b579a}
+.wd .tools{height:60px;background:#f8f8f8;border-bottom:1px solid #d4d4d4}
+.wd .pg{flex:1;overflow:hidden;display:flex;justify-content:center;padding-top:24px}
+.wd .sheet{width:min(720px,92%);background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:64px 72px;min-height:120%}
+.wd h4{text-align:center;font-size:18px;margin:0 0 18px}
+.wd p{text-indent:2em;margin:0 0 6px}
+.wd .st{height:22px;background:#2b579a;color:#dde6f3;font:11px system-ui,sans-serif;display:flex;align-items:center;padding:0 10px}
+/* ---------- 伪装：代码 ---------- */
+.cd{position:absolute;inset:0;display:grid;grid-template-columns:48px 220px minmax(0,1fr);grid-template-rows:30px minmax(0,1fr) 22px;background:#1e1e1e;color:#d4d4d4;font:13px/1.6 Consolas,"Cascadia Mono",ui-monospace,monospace}
+.cd .tb{grid-column:1/4;background:#323233;color:#ccc;font:12px system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+.cd .ab{background:#333}
+.cd .sb{background:#252526;padding:8px 10px;font:12px/1.9 system-ui,sans-serif;color:#bbb;white-space:pre}
+.cd .ed{overflow:hidden;padding:6px 0;white-space:pre}
+.cd .ed div{display:flex}
+.cd .ed b{display:inline-block;width:3.5em;text-align:right;padding-right:1.2em;color:#858585;font-weight:400}
+.cd .k{color:#569cd6}.cd .f{color:#dcdcaa}.cd .s{color:#ce9178}.cd .c{color:#6a9955}.cd .n{color:#b5cea8}
+.cd .st{grid-column:1/4;background:#007acc;color:#fff;font:11px system-ui,sans-serif;display:flex;align-items:center;padding:0 10px}
+.img{position:absolute;inset:0;background:#fff center/cover no-repeat}
+
+/* 浏览器小窗里 */
+body.pip{overflow:hidden;background:var(--pipbg)}
+body.pip #text{width:100%;height:100vh;padding:6px 10px;background:transparent}
+body.pip.strip #text{height:calc(var(--fs) * var(--lh) * var(--rows));padding:0 10px}
+body.pip.hide #text{visibility:hidden}
+@media (prefers-reduced-motion:reduce){#bar,#status,#toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="disguise"></div>
+  <div id="page"><div id="text" tabindex="0" aria-label="正文"></div></div>
+</div>
+
+<div id="bar" role="toolbar" aria-label="工具栏">
+  <button id="bShelf" title="书架（B）">书架</button>
+  <button id="bToc" title="目录（C）">目录</button>
+  <span class="t" id="bTitle"></span>
+  <button id="bSearch" title="网盘搜书（F）">搜书</button>
+  <button id="bPip" title="浏览器小窗，盖在别的窗口上面（Q）">小窗</button>
+  <button id="bFull" title="全屏">全屏</button>
+  <button id="bSet" title="设置（S）">设置</button>
+  <button id="bHide" class="pri" title="老板键">隐藏</button>
+</div>
+<div id="status"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="askMsg"><div><div id="askMsg"></div><div class="row fill"><button id="askNo">取消</button><button id="askYes" class="pri" style="background:#cf222e;border-color:#cf222e">删除</button></div></div></div>
+
+<div id="welcome">
+  <div class="card">
+    <h1>摸鱼阅读</h1>
+    <div id="drop" role="button" tabindex="0">把 txt 拖进来，或点这里选文件</div>
+    <div class="row fill"><button id="wSearch">网盘搜书</button><button id="wShelf">书架</button><button id="wSet">设置</button></div>
+    <p class="hint">书存在这个浏览器里，不上传。<kbd>Esc</kbd> 一键隐藏，<kbd>S</kbd> 设置里有全部快捷键。</p>
+  </div>
+</div>
+<input type="file" id="file" accept=".txt,text/plain" multiple hidden>
+<input type="file" id="imgFile" accept="image/*" hidden>
+
+<aside class="drawer" id="dShelf" hidden aria-label="书架">
+  <header><h3>书架</h3><button id="shelfAdd" class="pri">导入 txt</button><button class="x" aria-label="关闭">✕</button></header>
+  <div class="body" id="shelfList"></div>
+</aside>
+<aside class="drawer" id="dToc" hidden aria-label="目录">
+  <header><h3 id="tocHead">目录</h3><button class="x" aria-label="关闭">✕</button></header>
+  <div class="body"><input type="search" id="tocFind" placeholder="找章节" aria-label="找章节"><div id="tocList"></div></div>
+</aside>
+<aside class="drawer" id="dSearch" hidden aria-label="网盘搜书">
+  <header><h3>网盘搜书</h3><button class="x" aria-label="关闭">✕</button></header>
+  <div class="body">
+    <form class="row" id="sForm"><input type="search" id="sKw" placeholder="书名或作者" aria-label="书名或作者" style="flex:1"><button class="pri" id="sGo">搜</button></form>
+    <p class="hint" id="sNote">点链接去网盘转存、下载 txt，再拖进来就能看。</p>
+    <div id="sList" style="display:flex;flex-direction:column;gap:8px"></div>
+    <button id="sMore" hidden></button>
+  </div>
+</aside>
+<aside class="drawer" id="dSet" hidden aria-label="设置">
+  <header><h3>设置</h3><button class="x" aria-label="关闭">✕</button></header>
+  <div class="body">
+    <div class="set" id="setGrid"></div>
+    <div class="row fill"><button id="imgPick">用我的截图当背景</button><button id="setReset">恢复默认</button></div>
+    <p class="hint">截图背景：先把干活的界面截一张图传上来，再按“全屏”，字就像浮在你的工作窗口上。</p>
+    <label class="ck"><input type="checkbox" id="ckBlur"><span>切到别的窗口时自动隐藏，切回来再显示</span></label>
+    <label class="ck"><input type="checkbox" id="ckLeave"><span>鼠标移出网页就隐藏，移回来再显示</span></label>
+    <label class="ck"><input type="checkbox" id="ckStatus"><span>右下角显示进度</span></label>
+    <div class="set"><label for="setKey">老板键</label><button id="setKey" class="wide">Esc</button></div>
+    <div class="set"><label for="setApi">网盘搜索服务</label><input type="text" id="setApi" class="wide" spellcheck="false"></div>
+    <table class="keys" aria-label="快捷键">
+      <tr><td><kbd>空格</kbd> <kbd>→</kbd> <kbd>PgDn</kbd></td><td>下一屏（到底自动下一章）</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>PgUp</kbd></td><td>上一屏</td></tr>
+      <tr><td><kbd>↓</kbd> <kbd>↑</kbd> / 滚轮</td><td>一行一行走</td></tr>
+      <tr><td><kbd>N</kbd> <kbd>P</kbd></td><td>下一章 / 上一章</td></tr>
+      <tr><td><kbd>+</kbd> <kbd>-</kbd></td><td>字号</td></tr>
+      <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>字的浓淡</td></tr>
+      <tr><td><kbd>A</kbd></td><td>自动往下走 / 停</td></tr>
+      <tr><td><kbd>T</kbd></td><td>换伪装背景</td></tr>
+      <tr><td><kbd>M</kbd></td><td>显示 / 收起工具栏</td></tr>
+      <tr><td><kbd>B</kbd> <kbd>C</kbd> <kbd>F</kbd> <kbd>S</kbd></td><td>书架 / 目录 / 搜书 / 设置</td></tr>
+      <tr><td><kbd>Q</kbd></td><td>浏览器小窗（盖在别的窗口上面）</td></tr>
+    </table>
+  </div>
+</aside>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const pageEl = $("page"), textEl = $("text"), stage = $("stage"), disEl = $("disguise");
+
+/* ================= 设置 ================= */
+const DEF = {fontSize:16, lineHeight:1.7, letter:0, width:760, color:"#303030", alpha:0.85, paper:"#ffffff", paperAlpha:0,
+  font:"sans", disguise:"excel", dim:0, rows:0, auto:3, bossKey:"Escape", hideBlur:false, hideLeave:false, status:true,
+  api:"https://so.252035.xyz", pipBg:"#ffffff", pipW:460};
+let S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem("moyu:set") || "{}")); } catch (e) {}
+const saveSet = () => { try { localStorage.setItem("moyu:set", JSON.stringify(S)); } catch (e) {} };
+const FONTS = {sans:'system-ui,"Microsoft YaHei","PingFang SC",sans-serif', song:'"Songti SC","SimSun","Noto Serif SC",serif',
+  kai:'"Kaiti SC","KaiTi","STKaiti",serif', mono:'Consolas,"Cascadia Mono",ui-monospace,monospace'};
+const DIS = {excel:"表格", word:"文档", code:"代码", plain:"纯色", image:"我的截图"};
+const hexA = (hex, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); const n = m ? parseInt(m[1], 16) : 0; return "rgba(" + (n >> 16 & 255) + "," + (n >> 8 & 255) + "," + (n & 255) + "," + a + ")"; };
+
+const FIELDS = [
+  {k:"fontSize", l:"字号", min:10, max:40, step:1, u:"px"},
+  {k:"lineHeight", l:"行距", min:1.1, max:2.6, step:.05},
+  {k:"letter", l:"字距", min:0, max:6, step:.5, u:"px"},
+  {k:"width", l:"版心宽", min:240, max:1400, step:20, u:"px"},
+  {k:"alpha", l:"字的浓淡", min:.05, max:1, step:.05},
+  {k:"color", l:"字的颜色", type:"color"},
+  {k:"paperAlpha", l:"底色浓淡", min:0, max:1, step:.05},
+  {k:"paper", l:"底色", type:"color"},
+  {k:"rows", l:"只露几行", min:0, max:12, step:1, show:v => v ? v + " 行" : "全屏"},
+  {k:"auto", l:"自动翻行", min:.5, max:15, step:.5, u:"秒"},
+  {k:"font", l:"字体", type:"select", opts:{sans:"黑体", song:"宋体", kai:"楷体", mono:"等宽"}},
+  {k:"disguise", l:"伪装背景", type:"select", opts:DIS},
+  {k:"dim", l:"背景淡化", min:0, max:.9, step:.05},
+  {k:"pipBg", l:"小窗底色", type:"color"},
+];
+function buildSet() {
+  const g = $("setGrid"); g.textContent = "";
+  for (const f of FIELDS) {
+    const id = "f_" + f.k, lab = document.createElement("label"); lab.htmlFor = id; lab.textContent = f.l;
+    let inp, out = document.createElement("output");
+    if (f.type === "select") {
+      inp = document.createElement("select");
+      for (const [v, t] of Object.entries(f.opts)) { const o = document.createElement("option"); o.value = v; o.textContent = t; inp.append(o); }
+      inp.className = "wide"; out = null;
+    } else if (f.type === "color") { inp = document.createElement("input"); inp.type = "color"; inp.className = "wide"; out = null; }
+    else { inp = document.createElement("input"); inp.type = "range"; inp.min = f.min; inp.max = f.max; inp.step = f.step; }
+    inp.id = id; inp.value = S[f.k];
+    const show = () => { if (out) out.textContent = f.show ? f.show(+inp.value) : (+inp.value) + (f.u || ""); };
+    inp.oninput = () => { S[f.k] = f.type === "select" || f.type === "color" ? inp.value : +inp.value; show(); apply(); saveSet(); };
+    show(); g.append(lab, inp); if (out) g.append(out);
+  }
+  $("ckBlur").checked = S.hideBlur; $("ckLeave").checked = S.hideLeave; $("ckStatus").checked = S.status;
+  $("setKey").textContent = keyName(S.bossKey); $("setApi").value = S.api;
+}
+$("ckBlur").onchange = e => { S.hideBlur = e.target.checked; saveSet(); };
+$("ckLeave").onchange = e => { S.hideLeave = e.target.checked; saveSet(); };
+$("ckStatus").onchange = e => { S.status = e.target.checked; saveSet(); status(); };
+$("setApi").onchange = e => { S.api = e.target.value.trim().replace(/\/+$/, "") || DEF.api; saveSet(); };
+$("setReset").onclick = () => { const k = S.bossKey, a = S.api; S = Object.assign({}, DEF, {bossKey:k, api:a}); saveSet(); buildSet(); apply(); toast("已恢复默认"); };
+const keyName = k => ({Escape:"Esc", " ":"空格", "`":"`"}[k] || k);
+let grabKey = false;
+$("setKey").onclick = () => { grabKey = true; $("setKey").textContent = "按下想用的键…"; };
+
+let lastDis = null;
+function apply() {
+  const r = document.documentElement.style;
+  r.setProperty("--fs", S.fontSize + "px"); r.setProperty("--lh", S.lineHeight); r.setProperty("--ls", S.letter + "px");
+  r.setProperty("--w", S.width + "px"); r.setProperty("--ink", hexA(S.disguise === "code" && S.color === DEF.color ? "#c8c8c8" : S.color, S.alpha));          // 深色的代码背景上，没改过的字色自动换成浅的 r.setProperty("--paper", hexA(S.paper, S.paperAlpha));
+  r.setProperty("--font", FONTS[S.font] || FONTS.sans); r.setProperty("--rows", S.rows || 1); r.setProperty("--pipbg", S.pipBg);
+  for (const b of [document.body, pipDoc && pipDoc.body]) if (b) { b.classList.toggle("strip", S.rows > 0); }
+  if (pip) { for (const k of ["--fs", "--lh", "--ls", "--ink", "--font", "--rows", "--pipbg"]) pipDoc.documentElement.style.setProperty(k, r.getPropertyValue(k)); }
+  if (lastDis !== S.disguise) { lastDis = S.disguise; buildDisguise(); }
+  disEl.style.opacity = 1 - S.dim;
+  if (S.rows > 0) snapLine();
+}
+
+/* ================= 伪装背景 ================= */
+const TITLES = {excel:["工作簿1 - Excel", "#217346", "X"], word:["文档1 - Word", "#2b579a", "W"], code:["report.js - Visual Studio Code", "#007acc", "<>"],
+  plain:["新标签页", "#8c959f", ""], image:["新标签页", "#8c959f", ""]};
+function favicon(color, ch) {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d");
+  x.fillStyle = color; x.beginPath(); x.roundRect ? x.roundRect(4, 4, 56, 56, 10) : x.rect(4, 4, 56, 56); x.fill();
+  if (ch) { x.fillStyle = "#fff"; x.font = "bold " + (ch.length > 1 ? 26 : 36) + "px Arial"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(ch, 32, 34); }
+  $("fav").href = c.toDataURL("image/png");
+}
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+function buildDisguise() {
+  disEl.textContent = ""; seed = 7;
+  const t = TITLES[S.disguise] || TITLES.plain; document.title = t[0]; favicon(t[1], t[2]);
+  if (S.disguise === "excel") {
+    const w = mk("div", "xl"), tb = mk("div", "tb"); tb.append(mk("span", null, "自动保存 ●"), mk("b", null, "工作簿1 - Excel"), mk("span", null, "—  ☐  ✕"));
+    const rb = mk("div", "rb"); for (const s of ["文件", "开始", "插入", "页面布局", "公式", "数据", "审阅", "视图"]) rb.append(mk("span", null, s));
+    const tools = mk("div", "tools"); for (let i = 0; i < 16; i++) tools.append(mk("i"));
+    const fx = mk("div", "fx"); fx.append(mk("span", null, "B7"), mk("em", null, "fx"), document.createTextNode("=SUM(B2:B6)"));
+    const g = mk("div", "g"), tbl = mk("table"), hr = mk("tr"); hr.append(mk("th"));
+    const cols = 20; for (let c = 0; c < cols; c++) hr.append(mk("th", null, String.fromCharCode(65 + c)));
+    tbl.append(hr);
+    const heads = ["部门", "1月", "2月", "3月", "一季度", "预算", "完成率", "环比", "负责人", "备注"];
+    const rows = ["市场部", "销售一部", "销售二部", "研发中心", "行政部", "财务部", "人力资源", "客服中心", "物流部", "采购部", "华东区", "华南区", "华北区", "西南区", "合计"];
+    const who = ["张敏", "王磊", "李静", "刘洋", "陈晨", "杨帆", "赵娜", "周杰"];
+    for (let r = 0; r < 60; r++) {
+      const tr = mk("tr"); tr.append(mk("th", null, r + 1));
+      for (let c = 0; c < cols; c++) {
+        let v = "";
+        if (r === 0 && c < heads.length) v = heads[c];
+        else if (r > 0 && r <= rows.length) {
+          if (c === 0) v = rows[r - 1];
+          else if (c < 4) v = Math.round(20000 + rnd() * 180000).toLocaleString("zh-CN");
+          else if (c === 4) v = Math.round(90000 + rnd() * 400000).toLocaleString("zh-CN");
+          else if (c === 5) v = Math.round(100000 + rnd() * 420000).toLocaleString("zh-CN");
+          else if (c === 6) v = (60 + rnd() * 45).toFixed(1) + "%";
+          else if (c === 7) v = (rnd() > .4 ? "+" : "-") + (rnd() * 18).toFixed(1) + "%";
+          else if (c === 8) v = who[r % who.length];
+        }
+        tr.append(mk("td", c === 0 || c === 8 || r === 0 ? "l" : null, v));
+      }
+      tbl.append(tr);
+    }
+    g.append(tbl);
+    const sh = mk("div", "sh"); for (const s of ["一季度汇总", "明细", "预算对比", "＋"]) sh.append(mk("span", null, s));
+    w.append(tb, rb, tools, fx, g, sh, mk("div", "st", "就绪        平均值: 184,326    计数: 15    求和: 2,764,890"));
+    disEl.append(w);
+  } else if (S.disguise === "word") {
+    const w = mk("div", "wd"); w.append(mk("div", "tb", "第四季度工作计划.docx - Word"));
+    const rb = mk("div", "rb"); for (const s of ["文件", "开始", "插入", "设计", "布局", "引用", "审阅", "视图"]) rb.append(mk("span", null, s));
+    const pg = mk("div", "pg"), sh = mk("div", "sheet"); sh.append(mk("h4", null, "第四季度工作计划"));
+    for (const p of ["一、总体目标。围绕年度经营目标，第四季度重点做好存量客户维护、新渠道拓展和成本控制三项工作，确保全年任务按期完成。",
+      "二、重点工作。（一）客户维护：对重点客户逐一走访，梳理合同续签节点，提前一个月启动续约沟通，减少流失。（二）渠道拓展：在华东、华南两个区域各试点一个新合作渠道，月底前完成合作方评估。",
+      "（三）成本控制：各部门对照预算逐项核对费用，超出预算的项目需提交书面说明，财务部每两周汇总一次执行情况。",
+      "三、时间安排。十月完成计划分解和责任落实；十一月按计划推进并做中期检查；十二月完成收尾、总结和明年计划初稿。",
+      "四、保障措施。每周一召开例会，通报进度、协调问题；涉及跨部门的事项由牵头部门负责组织，相关部门积极配合。",
+      "五、其他事项。请各部门于本周五前将分解后的工作清单报综合办汇总，逾期未报的视为无补充意见。"]) sh.append(mk("p", null, p));
+    pg.append(sh); w.append(rb, mk("div", "tools"), pg, mk("div", "st", "第 1 页，共 3 页    1,286 个字    中文(中国)"));
+    disEl.append(w);
+  } else if (S.disguise === "code") {
+    const w = mk("div", "cd"); w.append(mk("div", "tb", "report.js — quarterly-report — Visual Studio Code"), mk("div", "ab"),
+      mk("div", "sb", "资源管理器\n▾ QUARTERLY-REPORT\n  ▸ node_modules\n  ▾ src\n      config.js\n      report.js\n      utils.js\n  ▸ test\n    package.json\n    README.md"));
+    const ed = mk("div", "ed");
+    const src = [["c", "// 汇总每个部门本季度的数据"], null, ["k", "import "], ["", "{ sum, groupBy } "], ["k", "from "], ["s", "'./utils.js'"], ["", ";"], null,
+      ["k", "export function "], ["f", "summarize"], ["", "(rows) {"], null,
+      ["", "  "], ["k", "const "], ["", "byDept = "], ["f", "groupBy"], ["", "(rows, r => r.dept);"], null,
+      ["", "  "], ["k", "return "], ["", "Object.entries(byDept).map(([dept, list]) => ({"], null,
+      ["", "    dept,"], null, ["", "    total: "], ["f", "sum"], ["", "(list.map(r => r.amount)),"], null,
+      ["", "    rate: list.length ? "], ["f", "sum"], ["", "(list.map(r => r.done)) / list.length : "], ["n", "0"], ["", ","], null,
+      ["", "  }));"], null, ["", "}"], null, null, ["k", "export function "], ["f", "compare"], ["", "(a, b) {"], null,
+      ["", "  "], ["k", "if "], ["", "(!b.total) "], ["k", "return "], ["n", "0"], ["", ";"], null,
+      ["", "  "], ["k", "return "], ["", "((a.total - b.total) / b.total * "], ["n", "100"], ["", ").toFixed("], ["n", "1"], ["", ");"], null, ["", "}"], null];
+    let n = 1, line = mk("div"); line.append(mk("b", null, n));
+    for (const t of src.concat(src, src)) { if (t === null) { ed.append(line); line = mk("div"); line.append(mk("b", null, ++n)); continue; } line.append(mk("span", t[0] || null, t[1])); }
+    w.append(ed, mk("div", "st", "main    UTF-8    JavaScript    行 12，列 28"));
+    disEl.append(w);
+  } else if (S.disguise === "image") {
+    const d = mk("div", "img"); disEl.append(d);
+    kvGet("bgimg").then(b => { if (b && lastDis === "image") d.style.backgroundImage = "url(" + URL.createObjectURL(b) + ")"; else if (!b) toast("还没传截图，到设置里点“用我的截图当背景”"); });
+  } else disEl.style.background = S.paper;
+  if (S.disguise !== "plain") disEl.style.background = "";
+}
+
+/* ================= 存储（这个浏览器里的 IndexedDB） ================= */
+let dbp = null;
+const db = () => dbp || (dbp = new Promise((ok, no) => {
+  const r = indexedDB.open("moyu", 1);
+  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore("books", {keyPath:"id"}); d.createObjectStore("text"); d.createObjectStore("kv"); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+}));
+const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const st = async (name, mode) => (await db()).transaction(name, mode || "readonly").objectStore(name);
+const kvGet = async k => req((await st("kv")).get(k));
+const kvPut = async (k, v) => req((await st("kv", "readwrite")).put(v, k));
+const books = async () => (await req((await st("books")).getAll())).sort((a, b) => (b.last || 0) - (a.last || 0));
+const putMeta = async m => req((await st("books", "readwrite")).put(m));
+
+/* ================= 导入 ================= */
+function decode(buf) {
+  const u = new Uint8Array(buf);
+  if (u[0] === 0xEF && u[1] === 0xBB && u[2] === 0xBF) return new TextDecoder("utf-8").decode(u.subarray(3));
+  if (u[0] === 0xFF && u[1] === 0xFE) return new TextDecoder("utf-16le").decode(u);
+  if (u[0] === 0xFE && u[1] === 0xFF) return new TextDecoder("utf-16be").decode(u);
+  try { return new TextDecoder("utf-8", {fatal:true}).decode(u); } catch (e) {}
+  try { return new TextDecoder("gb18030").decode(u); } catch (e) { return new TextDecoder().decode(u); }
+}
+async function importFiles(list) {
+  let first = null, n = 0;
+  for (const f of list) {
+    if (!/\.txt$/i.test(f.name) && f.type && f.type !== "text/plain") continue;
+    try {
+      const text = decode(await f.arrayBuffer()).replace(/\r\n?/g, "\n");
+      if (!text.trim()) continue;
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await req((await st("text", "readwrite")).put(text, id));
+      await putMeta({id, name: f.name.replace(/\.txt$/i, "").trim() || "未命名", size: text.length, added: Date.now(), last: Date.now(), ch: 0, para: 0});
+      first = first || id; n++;
+    } catch (e) { toast("《" + f.name + "》没导进来：" + (e.message || e)); }
+  }
+  if (n) { toast("导入了 " + n + " 本"); await drawShelf(); if (first) openBook(first); }
+}
+$("file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; picking = false; importFiles(f); };
+$("imgFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; picking = false; if (!f) return;
+  await kvPut("bgimg", f); hasImg = true; S.disguise = "image"; saveSet(); lastDis = null; buildSet(); apply(); toast("背景换成你的截图了，按“全屏”看效果");
+};
+let picking = false, hasImg = false;          // hasImg：传过截图没有（没传过时按 T 换背景就跳过“我的截图”）
+const pick = id => { picking = true; $(id).click(); };
+$("drop").onclick = () => pick("file"); $("drop").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick("file"); } };
+$("shelfAdd").onclick = () => pick("file"); $("imgPick").onclick = () => pick("imgFile");
+window.addEventListener("focus", () => { setTimeout(() => { picking = false; }, 300); });
+document.addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("over"); });
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("over"); });
+document.addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("over"); const f = [...(e.dataTransfer.files || [])]; if (f.length) importFiles(f); });
+
+/* ================= 分章 ================= */
+const CH_RE = /^[ \t　]*(第[0-9零一二三四五六七八九十百千万两〇]+[章回节卷集部篇][^\n]{0,40}|序章[^\n]{0,30}|楔子[^\n]{0,30}|引子[^\n]{0,30}|序言|前言|尾声[^\n]{0,30}|后记[^\n]{0,30}|番外[^\n]{0,40}|chapter\s*\d+[^\n]{0,40})[ \t　]*$/gim;
+function split(text) {
+  const out = []; let m; CH_RE.lastIndex = 0;
+  while ((m = CH_RE.exec(text))) {
+    const t = m[1].trim();
+    // 正文里偶尔也有“第一章……”开头的句子：以句号、问号等结尾，或者逗号一串的，不算章节名
+    if (/[。！？；…”"]$/.test(t) || (t.match(/[，,]/g) || []).length > 1) continue;
+    out.push({title: t, start: m.index});
+  }
+  if (out.length < 2) {                       // 没有章节名：按约 4000 字切段
+    const res = []; let i = 0, k = 1;
+    while (i < text.length) { let j = Math.min(text.length, i + 4000); const nl = text.indexOf("\n", j); if (nl > 0 && nl - j < 600) j = nl; res.push({title: "第 " + k++ + " 段", start: i, end: j}); i = j; }
+    return res.length ? res : [{title: "全文", start: 0, end: text.length}];
+  }
+  if (text.slice(0, out[0].start).trim().length > 30) out.unshift({title: "开头", start: 0});
+  else out[0].start = 0;
+  out.forEach((c, i) => { c.end = i + 1 < out.length ? out[i + 1].start : text.length; });
+  return out;
+}
+
+/* ================= 阅读 ================= */
+let CUR = null;           // {meta, text, chs}
+async function openBook(id) {
+  const meta = (await books()).find(b => b.id === id); if (!meta) return;
+  const text = await req((await st("text")).get(id)); if (text == null) { toast("这本书的内容找不到了"); return; }
+  CUR = {meta, text, chs: split(text)};
+  meta.last = Date.now(); putMeta(meta);
+  $("welcome").hidden = true; closeDrawers();
+  render(Math.min(meta.ch || 0, CUR.chs.length - 1), meta.para || 0);
+  try { localStorage.setItem("moyu:last", id); } catch (e) {}
+}
+function render(ch, para, fromEnd) {
+  if (!CUR) return;
+  const c = CUR.chs[ch], body = CUR.text.slice(c.start, c.end);
+  const lines = body.split("\n"); const frag = document.createDocumentFragment();
+  let first = true;
+  for (const raw of lines) {
+    const t = raw.replace(/^[ \t　]+|[ \t　]+$/g, ""); if (!t) continue;
+    if (first && t === c.title) { frag.append(mk("h2", null, t)); first = false; continue; }
+    if (first) { frag.append(mk("h2", null, c.title)); first = false; }
+    frag.append(mk("p", null, t));
+  }
+  if (first) frag.append(mk("h2", null, c.title));
+  textEl.textContent = ""; textEl.append(frag);
+  CUR.ch = ch;
+  const kids = textEl.children;
+  textEl.scrollTop = fromEnd ? textEl.scrollHeight : (para > 0 && kids[para] ? kids[para].offsetTop : 0);
+  if (S.rows > 0) snapLine();
+  $("bTitle").textContent = CUR.meta.name + " · " + c.title;
+  savePos(); status(); drawToc();
+}
+const lineH = () => S.fontSize * S.lineHeight;
+function snapLine() { const h = lineH(); textEl.scrollTop = Math.round(textEl.scrollTop / h) * h; }
+let posT = 0;
+function savePos() {
+  clearTimeout(posT);
+  posT = setTimeout(() => {
+    if (!CUR) return;
+    const kids = textEl.children, top = textEl.scrollTop; let i = 0;
+    while (i < kids.length - 1 && kids[i].offsetTop + kids[i].offsetHeight <= top + 2) i++;
+    CUR.meta.ch = CUR.ch; CUR.meta.para = i; CUR.meta.last = Date.now(); putMeta(CUR.meta); status();
+  }, 250);
+}
+textEl.addEventListener("scroll", savePos);
+const atEnd = () => textEl.scrollTop + textEl.clientHeight >= textEl.scrollHeight - 2;
+function go(dy) {
+  if (!CUR) return;
+  if (dy > 0 && atEnd()) { if (CUR.ch + 1 < CUR.chs.length) render(CUR.ch + 1, 0); else toast("已经是最后了"); return; }
+  if (dy < 0 && textEl.scrollTop <= 0) { if (CUR.ch > 0) render(CUR.ch - 1, 0, true); return; }
+  textEl.scrollTop += dy; if (S.rows > 0) snapLine();
+}
+const screen = d => go(d * Math.max(lineH(), textEl.clientHeight - (S.rows > 0 ? 0 : lineH())));
+const line = d => go(d * lineH());
+const chap = d => { if (!CUR) return; const n = CUR.ch + d; if (n >= 0 && n < CUR.chs.length) render(n, 0); };
+let wheelT = 0;
+textEl.addEventListener("wheel", e => { if (S.rows <= 0) return; e.preventDefault(); const now = Date.now(); if (now - wheelT < 60) return; wheelT = now; line(e.deltaY > 0 ? 1 : -1); }, {passive:false});
+function status() {
+  const s = $("status");
+  if (!CUR || !S.status) { s.classList.remove("on"); return; }
+  const pct = CUR.text.length ? Math.floor((CUR.chs[CUR.ch].start + (textEl.scrollTop / Math.max(1, textEl.scrollHeight)) * (CUR.chs[CUR.ch].end - CUR.chs[CUR.ch].start)) / CUR.text.length * 1000) / 10 : 0;
+  s.textContent = (CUR.ch + 1) + "/" + CUR.chs.length + " · " + pct + "%"; s.classList.add("on");
+}
+let autoT = 0;
+function toggleAuto() {
+  if (autoT) { clearInterval(autoT); autoT = 0; toast("停了"); return; }
+  if (!CUR) return;
+  autoT = setInterval(() => { if (!document.body.classList.contains("hide")) line(1); }, S.auto * 1000);
+  toast("每 " + S.auto + " 秒走一行，再按 A 停");
+}
+
+/* ================= 书架、目录 ================= */
+async function drawShelf() {
+  const box = $("shelfList"); box.textContent = "";
+  const list = await books();
+  if (!list.length) { box.append(mk("p", "hint", "还没有书。点“导入 txt”，或把 txt 拖进网页。")); return; }
+  for (const b of list) {
+    const d = mk("div", "item" + (CUR && CUR.meta.id === b.id ? " cur" : ""));
+    d.append(mk("div", "n", b.name), mk("div", "s", Math.round(b.size / 1000) + " 千字 · 读到第 " + ((b.ch || 0) + 1) + " 章"));
+    const r = mk("div", "row"), o = mk("button", "pri", "读"), x = mk("button", null, "删除");
+    o.onclick = () => openBook(b.id);
+    x.onclick = async () => {
+      if (!await ask("删除《" + b.name + "》？")) return;
+      await req((await st("books", "readwrite")).delete(b.id)); await req((await st("text", "readwrite")).delete(b.id));
+      if (CUR && CUR.meta.id === b.id) { CUR = null; textEl.textContent = ""; $("welcome").hidden = false; status(); }
+      drawShelf();
+    };
+    r.append(o, x); d.append(r); box.append(d);
+  }
+}
+function drawToc() {
+  const box = $("tocList"); if ($("dToc").hidden || !CUR) return;
+  box.textContent = ""; const q = $("tocFind").value.trim();
+  $("tocHead").textContent = "目录（" + CUR.chs.length + "）";
+  CUR.chs.forEach((c, i) => {
+    if (q && c.title.indexOf(q) < 0) return;
+    const a = mk("a", i === CUR.ch ? "cur" : null, c.title); a.href = "#"; a.onclick = e => { e.preventDefault(); render(i, 0); closeDrawers(); };
+    box.append(a);
+  });
+  const cur = box.querySelector(".cur"); if (cur) cur.scrollIntoView({block:"center"});
+}
+$("tocFind").oninput = drawToc;
+
+/* ================= 网盘搜书（PanSou 接口，允许网页直接调用） ================= */
+const VIDEO = /(1080p|720p|4k|2160p|蓝光|bluray|web-?dl|hdtv|x26[45]|h\.?26[45]|\.mkv|\.mp4|字幕|国语|粤语|全\d+集|第\d+季|s\d{1,2}e\d{1,2}|有声|主播[:：]|广播剧|动漫|电影|剧集)/i;
+const BOOKISH = /(txt|epub|mobi|azw3|小说|全本|完结|精校|作者|番外|全集)/i;
+const CLOUD = {quark:"夸克", baidu:"百度", aliyun:"阿里", uc:"UC", xunlei:"迅雷", tianyi:"天翼", "115":"115", "123":"123", mobile:"移动", pikpak:"PikPak", magnet:"磁力", ed2k:"电驴", others:"其他"};
+let srch = {tok:0, good:[], rest:[], all:false};
+async function panFetch(kw) {
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000);
+  try {
+    const r = await fetch(S.api + "/api/search?res=merge&kw=" + encodeURIComponent(kw), {signal: ctl.signal});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    if (j.code != null && j.code !== 0 && j.code !== 200) throw new Error(String(j.message || j.code).slice(0, 40));
+    const m = (j.data && j.data.merged_by_type) || j.merged_by_type || {}, out = [];
+    for (const type in m) for (const l of (m[type] || [])) {
+      const url = String(l && l.url || ""); if (!/^(https?:\/\/|magnet:|ed2k:)/.test(url)) continue;
+      const date = String(l.datetime || "").slice(0, 10);
+      out.push({type, url, pwd: String(l.password || ""), note: String(l.note || "").trim().slice(0, 200), date: /^0001/.test(date) ? "" : date});
+    }
+    return out;
+  } finally { clearTimeout(to); }
+}
+const memGet = kw => { try { const m = JSON.parse(localStorage.getItem("moyu:pan") || "{}")[kw.toLowerCase()]; return m && Date.now() - m.t < 7 * 864e5 ? m.items : []; } catch (e) { return []; } };
+const memPut = (kw, items) => { try { const a = JSON.parse(localStorage.getItem("moyu:pan") || "{}"); a[kw.toLowerCase()] = {t: Date.now(), items: items.slice(0, 120)}; const ks = Object.keys(a).sort((x, y) => a[y].t - a[x].t); for (const k of ks.slice(12)) delete a[k]; localStorage.setItem("moyu:pan", JSON.stringify(a)); } catch (e) {} };
+async function search(kw) {
+  const tok = ++srch.tok, map = new Map(); let got = 0, err = "";
+  const add = (list, old) => { for (const it of list) if (!map.has(it.url)) { map.set(it.url, Object.assign({old}, it)); if (!old) got++; } };
+  const draw = more => {
+    const toks = kw.toLowerCase().split(/\s+/).filter(Boolean), all = [...map.values()];
+    for (const it of all) { const n = it.note.toLowerCase(); it.hit = toks.every(t => n.includes(t)); it.score = (it.hit ? 4 : 0) + (BOOKISH.test(it.note) ? 2 : 0) - (VIDEO.test(it.note) ? 3 : 0); }
+    all.sort((a, b) => b.score - a.score || (a.type === "quark" ? -1 : 0) - (b.type === "quark" ? -1 : 0));
+    const good = it => it.hit && (!VIDEO.test(it.note) || BOOKISH.test(it.note));          // 影视、有声剧不算，除非写明了 txt、作者之类
+    srch.good = all.filter(good); srch.rest = all.filter(it => !good(it));
+    const olds = srch.good.filter(x => x.old).length;
+    $("sNote").textContent = err ? "搜索服务没连上（" + err + "）" + (olds ? "，下面是之前搜到的" : "") + "。"
+      : "这次给了 " + got + " 条" + (olds ? "，另有 " + olds + " 条是之前搜到的" : "") + (more ? "，还在等后面的来源…" : "。") + " 点链接去网盘下 txt，再拖进来。";
+    drawResults();
+    const keep = all.filter(x => x.hit && !x.old); if (keep.length) memPut(kw, all.filter(x => x.hit));
+  };
+  $("sGo").disabled = true; $("sList").textContent = ""; $("sMore").hidden = true; $("sNote").textContent = "搜索中…";
+  try { add(await panFetch(kw), false); } catch (e) { err = e.name === "AbortError" ? "超时" : (e.message || "连不上"); }
+  if (tok !== srch.tok) return;
+  add(memGet(kw), true); draw(!err); $("sGo").disabled = false;
+  if (err) return;
+  for (const w of [5000, 9000]) {          // 这个服务是现搜现回的，慢的来源要过几秒：后到的并进来
+    await new Promise(r => setTimeout(r, w)); if (tok !== srch.tok) return;
+    try { add(await panFetch(kw), false); } catch (e) {}
+    if (tok !== srch.tok) return; draw(w === 5000);
+  }
+}
+function drawResults() {
+  const box = $("sList"); box.textContent = "";
+  const list = srch.all ? srch.good.concat(srch.rest) : srch.good;
+  if (!list.length) box.append(mk("p", "hint", srch.rest.length ? "没有像小说的结果。" : "没搜到。换个写法：写全书名，或者加作者名。"));
+  for (const it of list.slice(0, 150)) {
+    const d = mk("div", "item"), n = mk("div", "n"); n.append(mk("span", "tag", CLOUD[it.type] || it.type), document.createTextNode(it.note || "（没有说明）"));
+    d.append(n, mk("div", "s", [it.date, it.pwd ? "提取码 " + it.pwd : "", it.old ? "之前搜到的" : ""].filter(Boolean).join(" · ")));
+    const r = mk("div", "row"), a = mk("a", null, "打开链接"); a.href = it.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.style.cssText = "padding:6px 10px;border:1px solid var(--acc);border-radius:6px;color:var(--acc);text-decoration:none";
+    r.append(a);
+    const cp = mk("button", null, it.pwd ? "复制链接和提取码" : "复制链接");
+    cp.onclick = async () => { try { await navigator.clipboard.writeText(it.url + (it.pwd ? " 提取码：" + it.pwd : "")); cp.textContent = "已复制"; } catch (e) { cp.textContent = "复制失败"; } };
+    r.append(cp); d.append(r); box.append(d);
+  }
+  const more = $("sMore"); more.hidden = srch.all || !srch.rest.length; more.textContent = "再看 " + srch.rest.length + " 条不太像小说的";
+}
+$("sMore").onclick = () => { srch.all = true; drawResults(); };
+$("sForm").onsubmit = e => { e.preventDefault(); const kw = $("sKw").value.trim(); if (kw) { srch.all = false; search(kw); } };
+
+/* ================= 确认弹窗 ================= */
+function ask(msg) {
+  return new Promise(res => {
+    const box = $("ask"); $("askMsg").textContent = msg; box.hidden = false; $("askNo").focus();
+    const done = v => { box.hidden = true; $("askYes").onclick = $("askNo").onclick = box.onclick = null; res(v); };
+    $("askYes").onclick = () => done(true); $("askNo").onclick = () => done(false); box.onclick = e => { if (e.target === box) done(false); };
+  });
+}
+
+/* ================= 抽屉、工具栏、提示 ================= */
+const DR = {dShelf:drawShelf, dToc:drawToc, dSearch:() => setTimeout(() => $("sKw").focus(), 30), dSet:buildSet};
+function openDrawer(id) {
+  const was = !$(id).hidden; closeDrawers(); if (was) return;
+  $(id).hidden = false; DR[id] && DR[id](); bar(true);
+}
+function closeDrawers() { for (const id in DR) $(id).hidden = true; grabKey = false; }
+for (const x of document.querySelectorAll(".drawer .x")) x.onclick = closeDrawers;
+$("bShelf").onclick = $("wShelf").onclick = () => openDrawer("dShelf");
+$("bToc").onclick = () => openDrawer("dToc");
+$("bSearch").onclick = $("wSearch").onclick = () => openDrawer("dSearch");
+$("bSet").onclick = $("wSet").onclick = () => openDrawer("dSet");
+$("bHide").onclick = () => setHide(true);
+$("bFull").onclick = async () => {
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  try {
+    await document.documentElement.requestFullscreen();
+    // 全屏时 Esc 默认被浏览器拿去退全屏：锁住它，老板键照样好用（长按 Esc 才退全屏）
+    if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(["Escape"]).catch(() => {});
+  } catch (e) { toast("浏览器不让全屏，按 F11 试试"); }
+};
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); });
+let barT = 0;
+function bar(on) { clearTimeout(barT); $("bar").classList.toggle("on", on); if (on) barT = setTimeout(() => { if (!document.querySelector(".drawer:not([hidden])") && !$("bar").matches(":hover")) $("bar").classList.remove("on"); }, 2500); }
+document.addEventListener("mousemove", e => { if (e.clientY < 36) bar(true); });
+let toastT = 0;
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("on"), 2200); }
+
+/* ================= 老板键、自动隐藏 ================= */
+function setHide(on) {
+  if (pipDoc) { pipDoc.body.classList.toggle("hide", on); return; }          // 小窗开着时主网页一直藏着，只管小窗
+  document.body.classList.toggle("hide", on);
+  if (on) { closeDrawers(); $("bar").classList.remove("on"); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+  else textEl.focus({preventScroll:true});
+}
+const hidden = () => (pipDoc ? pipDoc.body : document.body).classList.contains("hide");
+let autoHid = false;
+window.addEventListener("blur", () => { if (S.hideBlur && !picking && !pip && !hidden()) { autoHid = true; setHide(true); } });
+window.addEventListener("focus", () => { if (autoHid) { autoHid = false; setHide(false); } });
+document.documentElement.addEventListener("mouseleave", () => { if (S.hideLeave && !hidden()) { autoHid = true; setHide(true); } });
+document.documentElement.addEventListener("mouseenter", () => { if (S.hideLeave && autoHid) { autoHid = false; setHide(false); } });
+
+/* ================= 快捷键（主窗口和小窗共用） ================= */
+const NEXT = ["PageDown", " ", "ArrowRight", "j"], PREV = ["PageUp", "ArrowLeft", "k"];
+function onKey(e) {
+  if (grabKey) { e.preventDefault(); if (e.key === "Tab") return; S.bossKey = e.key; saveSet(); grabKey = false; $("setKey").textContent = keyName(e.key); toast("老板键改成了 " + keyName(e.key)); return; }
+  if (!$("ask").hidden) { if (e.key === "Escape") { e.preventDefault(); $("askNo").click(); } return; }
+  if (e.key === S.bossKey || (S.bossKey !== "Escape" && e.key === "Escape" && hidden())) { e.preventDefault(); e.stopPropagation(); autoHid = false; setHide(!hidden()); return; }
+  if (hidden()) return;
+  if (e.key === "Escape" && document.querySelector(".drawer:not([hidden])")) { e.preventDefault(); closeDrawers(); textEl.focus({preventScroll:true}); return; }
+  const tg = e.target, typing = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable);
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  let hit = true;
+  if (NEXT.includes(k)) screen(1);
+  else if (PREV.includes(k)) screen(-1);
+  else if (k === "ArrowDown") line(1);
+  else if (k === "ArrowUp") line(-1);
+  else if (k === "n") chap(1);
+  else if (k === "p") chap(-1);
+  else if (k === "+" || k === "=") { S.fontSize = Math.min(40, S.fontSize + 1); apply(); saveSet(); toast("字号 " + S.fontSize); }
+  else if (k === "-") { S.fontSize = Math.max(10, S.fontSize - 1); apply(); saveSet(); toast("字号 " + S.fontSize); }
+  else if (k === "]") { S.alpha = Math.min(1, +(S.alpha + .05).toFixed(2)); apply(); saveSet(); toast("浓淡 " + S.alpha); }
+  else if (k === "[") { S.alpha = Math.max(.05, +(S.alpha - .05).toFixed(2)); apply(); saveSet(); toast("浓淡 " + S.alpha); }
+  else if (k === "a") toggleAuto();
+  else if (k === "t") { const ks = Object.keys(DIS).filter(x => x !== "image" || hasImg); S.disguise = ks[(ks.indexOf(S.disguise) + 1) % ks.length]; apply(); saveSet(); toast("伪装：" + DIS[S.disguise]); }
+  else if (k === "m") bar(!$("bar").classList.contains("on"));
+  else if (k === "b" && !pip) openDrawer("dShelf");
+  else if (k === "c" && !pip) openDrawer("dToc");
+  else if (k === "f" && !pip) openDrawer("dSearch");
+  else if (k === "s" && !pip) openDrawer("dSet");
+  else if (k === "q") pip ? pip.close() : openPip();
+  else hit = false;
+  if (hit) e.preventDefault();
+}
+window.addEventListener("keydown", onKey, true);
+
+/* ================= 浏览器小窗（Chrome / Edge 116 以上） ================= */
+let pip = null, pipDoc = null;
+async function openPip() {
+  if (!("documentPictureInPicture" in window)) { toast("这个浏览器不支持小窗，要新版 Chrome 或 Edge"); return; }
+  if (!CUR) { toast("先打开一本书"); return; }
+  try {
+    const h = S.rows > 0 ? Math.round(lineH() * S.rows + 4) : 260;
+    pip = await documentPictureInPicture.requestWindow({width: S.pipW, height: Math.max(40, h)});
+  } catch (e) { toast("小窗没打开：" + (e.message || e)); pip = null; return; }
+  pipDoc = pip.document;
+  for (const s of document.querySelectorAll("style")) pipDoc.head.append(s.cloneNode(true));
+  pipDoc.title = document.title;
+  pipDoc.body.className = "pip" + (S.rows > 0 ? " strip" : "");
+  pipDoc.body.append(textEl); apply();
+  pip.addEventListener("keydown", onKey, true);
+  pip.addEventListener("pagehide", () => { pageEl.append(textEl); pip = null; pipDoc = null; apply(); setHide(false); });
+  closeDrawers(); document.body.classList.add("hide");          // 主网页自己藏起来，只留小窗
+  toast("小窗开了，主网页已隐藏");
+}
+$("bPip").onclick = openPip;
+
+/* ================= 开始 ================= */
+buildSet(); apply();
+(async () => {
+  try { hasImg = !!(await kvGet("bgimg")); } catch (e) {}
+  await drawShelf();
+  let last = null; try { last = localStorage.getItem("moyu:last"); } catch (e) {}
+  if (last && (await books()).some(b => b.id === last)) openBook(last);
+})();
+}
+</script>
+</body>
+</html>
